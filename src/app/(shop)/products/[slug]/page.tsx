@@ -1,20 +1,9 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PrintDesigner } from "@/components/designer/print-designer";
 import { Badge } from "@/components/ui";
+import { getSession } from "@/lib/auth";
 import { getDivision, getProductBySlug } from "@/lib/catalogue";
 import { formatMoney } from "@/lib/pricing";
-
-export function generateStaticParams() {
-  // Products are catalogue constants
-  return [
-    { slug: "vinyl-labels" },
-    { slug: "race-number-plates" },
-    { slug: "mtb-course-board" },
-    { slug: "custom-rubber-stamp" },
-    { slug: "engraved-trophy-plate" },
-    { slug: "laser-cut-acrylic" },
-  ];
-}
 
 export default async function ProductPage({
   params,
@@ -24,6 +13,13 @@ export default async function ProductPage({
   const { slug } = await params;
   const product = getProductBySlug(slug);
   if (!product) notFound();
+
+  // Belt-and-suspenders with middleware: design tools require auth
+  const session = await getSession();
+  if (!session) {
+    redirect(`/login?next=${encodeURIComponent(`/products/${slug}`)}`);
+  }
+
   const division = getDivision(product.divisionId);
 
   return (

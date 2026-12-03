@@ -1,9 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
+import { resolveAppUrl } from "@/lib/app-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { validateEmail, validatePassword } from "@/lib/validation";
-import type { SessionUser } from "@/lib/store/types";
 
+/**
+ * HR flow (Supabase Auth only):
+ * 1) signUp → Supabase sends confirmation email
+ * 2) user verifies via that email link
+ * 3) then sign in with password
+ */
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -29,79 +35,98 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const admin = createAdminClient();
-    const { data: created, error: createErr } = await admin.auth.admin.createUser({
-      email,
-      password: body.password,
-      email_confirm: true,
-      user_metadata: {
-        full_name: fullName,
-        company,
-        role: "customer",
-      },
-    });
-    if (createErr) {
-      return NextResponse.json({ error: createErr.message }, { status: 400 });
-    }
-    if (!created.user) {
-      return NextResponse.json({ error: "Registration failed" }, { status: 400 });
-    }
-
-    await admin.from("profiles").upsert({
-      id: created.user.id,
-      email,
-      full_name: fullName,
-      company,
-      role: "customer",
-    });
-
-    const pendingCookies: {
-      name: string;
-      value: string;
-      options?: Record<string, unknown>;
-    }[] = [];
+    const emailRedirectTo = `${resolveAppUrl(req)}/auth/callback`;
 
     const supabase = createServerClient(url, anon, {
       cookies: {
         getAll() {
           return req.cookies.getAll();
         },
-        setAll(
-          cookiesToSet: {
-            name: string;
-            value: string;
-            options?: Record<string, unknown>;
-          }[]
-        ) {
-          pendingCookies.push(...cookiesToSet);
+        setAll() {
+          // No session until verified + sign-in
         },
       },
     });
 
-    const { error: loginErr } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password: body.password,
+      options: {
+        emailRedirectTo,
+        data: {
+          full_name: fullName,
+          company,
+          role: "customer",
+        },
+      },
     });
-    if (loginErr) {
-      return NextResponse.json({ error: loginErr.message }, { status: 400 });
+
+    if (error) {
+      const msg = error.message || "Registration failed";
+      const code = (error as { code?: string }).code || "";
+      if (
+        /rate limit|over_email_send_rate_limit|429/i.test(`${msg} ${code}`) ||
+        code === "over_email_send_rate_limit"
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Email limit exceeded. Please wait about a minute, then try again.",
+            code: "email_limit_exceeded",
+          },
+          { status: 429 }
+        );
+      }
+      if (/already|registered|exists/i.test(msg)) {
+        return NextResponse.json(
+          {
+            error:
+              "This email is already registered. Verify your email if needed, then sign in.",
+          },
+          { status: 400 }
+        );
+      }
+      return NextResponse.json({ error: msg }, { status: 400 });
     }
 
-    const user: SessionUser = {
-      id: created.user.id,
-      email,
-      fullName,
-      role: "customer",
-    };
+    if (!data.user) {
+      return NextResponse.json({ error: "Registration failed" }, { status: 400 });
+    }
 
-    const response = NextResponse.json({ user });
-    pendingCookies.forEach(({ name, value, options }) => {
-      response.cookies.set(name, value, {
-        ...options,
-        path: "/",
-        sameSite: "lax",
-      });
+    if ((data.user.identities?.length ?? 0) === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "This email is already registered. Verify your email if needed, then sign in.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const admin = createAdminClient();
+    await admin.from("profiles").upsert({
+      id: data.user.id,
+      email,
+      full_name: fullName,
+      company,
+      role: "customer",
     });
-    return response;
+
+    // Confirm email on → no session until they verify, then they sign in
+    if (data.session) {
+      return NextResponse.json({
+        needsVerification: false,
+        email,
+        message: "Please sign in to continue.",
+      });
+    }
+
+    return NextResponse.json({
+      needsVerification: true,
+      email,
+      message:
+        "Check your inbox for the Supabase confirmation email. Verify, then sign in.",
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Registration failed" },

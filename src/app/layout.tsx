@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { AuthHashRecovery } from "@/components/auth-hash-recovery";
 import { NavProgress } from "@/components/nav-progress";
 import "./globals.css";
 
@@ -18,6 +19,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="antialiased">
+        <AuthHashRecovery />
         <Suspense fallback={null}>
           <NavProgress />
         </Suspense>

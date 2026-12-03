@@ -57,10 +57,31 @@ export async function POST(req: NextRequest) {
       password: body.password,
     });
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 401 });
+      const msg = error.message || "Login failed";
+      const needsVerification =
+        /confirm|verified|verification|not confirmed/i.test(msg);
+      return NextResponse.json(
+        {
+          error: needsVerification
+            ? "Please verify your email via the Supabase link we sent before signing in."
+            : msg,
+          needsVerification,
+        },
+        { status: 401 }
+      );
     }
     if (!data.user) {
       return NextResponse.json({ error: "Login failed" }, { status: 401 });
+    }
+    if (!data.user.email_confirmed_at) {
+      return NextResponse.json(
+        {
+          error:
+            "Please verify your email via the Supabase link we sent before signing in.",
+          needsVerification: true,
+        },
+        { status: 401 }
+      );
     }
 
     const meta = data.user.user_metadata || {};

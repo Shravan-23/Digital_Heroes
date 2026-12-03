@@ -38,6 +38,8 @@
 
 - Visitor / customer / admin as specified in the PRD, enforced in API routes + `profile.role`.
 - Customers manage profile settings (name, company, phone); email stays the auth identifier (lowercase).
+- **Design gate:** visitors may browse the catalogue, gallery and instant price calculator. Opening `/products/[slug]` (the print designer) requires sign-in or registration. Middleware + the product page redirect unauthenticated users to `/login?next=…`; design/checkout APIs reject anonymous requests. Flow: **verify email → sign in → design → pay**.
+- **Supabase email verification (HR):** `auth.signUp` sends the confirmation email. User must verify, then sign in (`email_confirmed_at` enforced on login). Callbacks: `/auth/callback`, `/auth/confirm`; `AuthHashRecovery` for hash redirects. Demo accounts are pre-confirmed via seed. Dashboard: **Confirm email** on; Site URL + Redirect URLs include `/auth/callback` (local + live).
 
 ## Scalability (§14)
 

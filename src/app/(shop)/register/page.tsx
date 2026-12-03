@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button, Input } from "@/components/ui";
 import { normalizeEmail, validateEmail, validatePassword } from "@/lib/validation";
 
-export default function RegisterPage() {
+function safeNextPath(raw: string | null) {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
+  return raw;
+}
+
+function RegisterForm() {
+  const searchParams = useSearchParams();
+  const nextPath = safeNextPath(searchParams.get("next"));
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -14,6 +22,8 @@ export default function RegisterPage() {
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [touched, setTouched] = useState({
     fullName: false,
     email: false,
@@ -46,7 +56,9 @@ export default function RegisterPage() {
 
     setBusy(true);
     setError(null);
+    setResendMsg(null);
     try {
+      window.localStorage.setItem("dh_auth_next", nextPath || "/dashboard");
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -58,11 +70,90 @@ export default function RegisterPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not register");
-      window.location.assign("/dashboard");
+
+      if (data.needsVerification) {
+        setPendingEmail(data.email || emailCheck.email);
+        setBusy(false);
+        return;
+      }
+
+      window.location.assign(
+        nextPath
+          ? `/login?next=${encodeURIComponent(nextPath)}`
+          : "/login?verified=1"
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
       setBusy(false);
     }
+  }
+
+  async function resend() {
+    if (!pendingEmail) return;
+    setBusy(true);
+    setResendMsg(null);
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: pendingEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not resend");
+      setResendMsg(data.message || "Verification email sent.");
+    } catch (err) {
+      setResendMsg(err instanceof Error ? err.message : "Could not resend");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (pendingEmail) {
+    return (
+      <div className="mx-auto flex min-h-[70vh] max-w-md flex-col justify-center px-4 py-16">
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">
+          Verify email
+        </p>
+        <h1 className="mt-2 font-display text-4xl font-semibold">
+          Confirm your identity
+        </h1>
+        <p className="mt-3 text-sm text-ink-soft">
+          We sent a verification email to{" "}
+          <span className="font-semibold text-ink">{pendingEmail}</span>. Verify
+          that address first, then sign in with your password.
+        </p>
+        <div className="panel mt-8 space-y-3 p-6">
+          <Button className="w-full" onClick={resend} disabled={busy}>
+            {busy ? "Sending…" : "Resend verification email"}
+          </Button>
+          {resendMsg ? (
+            <p
+              className={
+                /limit exceeded|wait about/i.test(resendMsg)
+                  ? "rounded-[2px] bg-red-50 px-3 py-2 text-sm text-red-700"
+                  : "text-sm text-ink-soft"
+              }
+            >
+              {resendMsg}
+            </p>
+          ) : (
+            <p className="text-sm text-ink-soft">
+              Check inbox and spam. After you verify, go to Sign in.
+            </p>
+          )}
+          <Link
+            href={
+              nextPath
+                ? `/login?next=${encodeURIComponent(nextPath)}`
+                : "/login"
+            }
+            className="block text-center text-sm font-semibold text-ink underline"
+          >
+            Back to sign in
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -74,7 +165,8 @@ export default function RegisterPage() {
         Start ordering
       </h1>
       <p className="mt-2 text-sm text-ink-soft">
-        Save designs, approve proofs, reorder in one click.
+        Use any real email. Verify the message we send, then sign in to design
+        and pay.
       </p>
 
       <form onSubmit={onSubmit} className="panel mt-8 space-y-4 p-6" noValidate>
@@ -112,20 +204,21 @@ export default function RegisterPage() {
             <p className="mt-1.5 text-xs text-red-700">{emailCheck.error}</p>
           ) : (
             <p className="mt-1.5 text-xs text-ink-soft">
-              Email is converted to lowercase automatically.
+              You must verify this email before you can sign in.
             </p>
           )}
         </div>
-        <Input
-          label="Company (optional)"
-          value={form.company}
-          onChange={(e) => setForm({ ...form, company: e.target.value })}
-        />
+        <div>
+          <Input
+            label="Company (optional)"
+            value={form.company}
+            onChange={(e) => setForm({ ...form, company: e.target.value })}
+          />
+        </div>
         <div>
           <Input
             label="Password"
             type="password"
-            minLength={8}
             autoComplete="new-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
@@ -134,9 +227,7 @@ export default function RegisterPage() {
           />
           {touched.password && !passwordCheck.ok ? (
             <p className="mt-1.5 text-xs text-red-700">{passwordCheck.error}</p>
-          ) : (
-            <p className="mt-1.5 text-xs text-ink-soft">At least 8 characters.</p>
-          )}
+          ) : null}
         </div>
         {error ? (
           <p className="rounded-[2px] bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -153,10 +244,29 @@ export default function RegisterPage() {
 
       <p className="mt-6 text-sm text-ink-soft">
         Already registered?{" "}
-        <Link href="/login" className="font-semibold text-ink underline">
+        <Link
+          href={
+            nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login"
+          }
+          className="font-semibold text-ink underline"
+        >
           Sign in
         </Link>
       </p>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-md px-4 py-16 text-sm text-ink-soft">
+          Loading…
+        </div>
+      }
+    >
+      <RegisterForm />
+    </Suspense>
   );
 }

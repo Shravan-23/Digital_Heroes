@@ -5,7 +5,10 @@ import { createDesign, listDesigns, reorderFromDesign } from "@/lib/orders";
 export async function GET() {
   const session = await getSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Please sign in to view saved designs" },
+      { status: 401 }
+    );
   }
   const designs = await listDesigns(session.id);
   return NextResponse.json({ designs });
@@ -15,7 +18,10 @@ export async function POST(req: Request) {
   try {
     const session = await getSession();
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Please sign in to create or save a design" },
+        { status: 401 }
+      );
     }
     const body = await req.json();
 

@@ -1,24 +1,38 @@
-import { type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
-export async function middleware(request: NextRequest) {
-  const response = await updateSession(request);
+function copyCookies(from: NextResponse, to: NextResponse) {
+  from.cookies.getAll().forEach((cookie) => {
+    to.cookies.set(cookie.name, cookie.value);
+  });
+  return to;
+}
 
-  // So layouts can redirect back after login (e.g. Stripe return → login → order)
-  response.headers.set(
-    "x-pathname",
-    `${request.nextUrl.pathname}${request.nextUrl.search}`
-  );
+export async function middleware(request: NextRequest) {
+  const { response, user } = await updateSession(request);
+  const { pathname, search } = request.nextUrl;
+
+  response.headers.set("x-pathname", `${pathname}${search}`);
+
+  // Never gate auth callback / confirm — email verify links must complete
+  if (pathname.startsWith("/auth/")) {
+    return response;
+  }
+
+  // Design tools require an account: sign in / register before /products/*
+  if (pathname.startsWith("/products/") && !user) {
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = "/login";
+    loginUrl.search = "";
+    loginUrl.searchParams.set("next", `${pathname}${search}`);
+    return copyCookies(response, NextResponse.redirect(loginUrl));
+  }
 
   return response;
 }
 
 export const config = {
   matcher: [
-    /*
-     * Refresh session on app pages (skip static assets).
-     * Especially needed for /dashboard/* after Stripe Checkout return.
-     */
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

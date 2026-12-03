@@ -21,10 +21,16 @@ Ambiguity decisions are documented in [`DECISIONS.md`](./DECISIONS.md).
 
 ## Demo credentials
 
+Pre-verified seed accounts (can sign in immediately):
+
 | Role     | Email                          | Password            | Entry point   |
 |----------|--------------------------------|---------------------|---------------|
 | Customer | `customer@digitalheroes.print` | `CustomerDemo2026!` | `/login`      |
 | Admin    | `admin@digitalheroes.print`    | `AdminHeroes2026!`  | `/admin`      |
+
+**HR auth (Supabase only):** register → Supabase confirmation email → verify → sign in. Login is blocked until the email is verified. Share the Supabase project with HR (Authentication → Confirm email on, Users, URL config with `/auth/callback`).
+
+**Design gate:** visitors can browse; opening a product designer (`/products/…`) requires sign-in.
 
 Stripe test card (Checkout): `4242 4242 4242 4242` · any future expiry · any CVC · any postal code.
 
@@ -154,7 +160,7 @@ update profiles set role = 'admin' where email = 'admin@digitalheroes.print';
 |------|------|
 | Home / divisions | `/` |
 | Gallery | `/gallery` |
-| Product configure | `/products/[slug]` |
+| Product configure / designer (requires sign-in) | `/products/[slug]` |
 | Login / register | `/login`, `/register` |
 | Customer dashboard | `/dashboard` |
 | Orders / proofs / designs / settings | `/dashboard/orders`, `/dashboard/proofs`, `/dashboard/designs`, `/dashboard/settings` |
@@ -167,23 +173,46 @@ update profiles set role = 'admin' where email = 'admin@digitalheroes.print';
 
 PRD §15 requires a **public URL**.
 
-1. Create a **new** Vercel account / project (assignment constraint).
-2. Use your **assignment** Supabase project (not a personal leftover).
-3. Add all env vars in Vercel → Settings → Environment Variables.
-4. Set `NEXT_PUBLIC_APP_URL` to the production `https://….vercel.app` URL.
-5. Deploy — that URL is what you hand over with the demo credentials above.
+**Production URL:** `https://digital-heroes-iota-red.vercel.app`
 
-```bash
-npx vercel login
-npx vercel --yes
-npx vercel --prod --yes
-```
+1. Push `main` to GitHub so Vercel rebuilds.
+2. Vercel → Environment Variables (Production):
+
+| Key | Value |
+|-----|--------|
+| `NEXT_PUBLIC_SUPABASE_URL` | your Supabase URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | service role |
+| `NEXT_PUBLIC_APP_URL` | `https://digital-heroes-iota-red.vercel.app` |
+| `STRIPE_SECRET_KEY` | `sk_test_…` |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | `pk_test_…` |
+| `RESEND_API_KEY` | optional (order emails / Resend-capable inboxes) |
+
+3. **Supabase → Authentication → URL configuration**
+   - Site URL: `https://digital-heroes-iota-red.vercel.app`
+   - Redirect URLs (add all):
+     - `https://digital-heroes-iota-red.vercel.app/**`
+     - `https://digital-heroes-iota-red.vercel.app/auth/callback`
+     - `http://localhost:3000/**`
+     - `http://localhost:3000/auth/callback`
+   - Enable **Confirm email**
+
+4. Redeploy on Vercel after env / Supabase changes.
+
+### Live auth + design flow (HR)
+
+1. Browse home/gallery/pricing (public)
+2. Open a product to design → redirected to **Sign in** if not logged in
+3. Register → verify via Supabase email link → **Sign in**
+4. Design → Pay with Stripe test card `4242…`
+5. Or use demo accounts (already verified) from the table above
 
 ---
 
 ## Reviewer test checklist (PRD §16)
 
-- [ ] Signup / login (customer + admin)
+- [ ] Signup / login (customer + admin) + email verify for new accounts
+- [ ] Cannot open designer until signed in
 - [ ] Product configuration & live pricing
 - [ ] Volume-discount calculation (e.g. qty ≥ 100)
 - [ ] Designer print-area constraints
