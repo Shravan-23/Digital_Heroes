@@ -81,8 +81,11 @@ STRIPE_SECRET_KEY=sk_test_...
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...   # optional locally; return URL confirm works without webhook
 
-RESEND_API_KEY=                   # optional — without it, emails stay in email_outbox as logged
+RESEND_API_KEY=                   # optional — set for real inbox delivery (https://resend.com)
+EMAIL_FROM=Digital Heroes Print <onboarding@resend.dev>
 ```
+
+**Real inbox emails:** create a free [Resend](https://resend.com) API key, set `RESEND_API_KEY` locally and on Vercel, restart/redeploy. With the default `onboarding@resend.dev` sender you can only deliver to the email you used to sign up on Resend until you verify your own domain. Demo addresses like `customer@digitalheroes.print` are not real inboxes — register/test with your personal email to see messages arrive.
 
 ### Supabase SQL (run in order)
 
