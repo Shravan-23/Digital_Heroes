@@ -110,15 +110,15 @@ export async function logoutUser() {
 }
 
 /**
- * Fast session read from the JWT cookie — no Auth API round-trip.
- * Cached per React request so header + layout + page share one decode.
+ * Session from auth cookie. Uses getUser() so the JWT is validated/refreshed
+ * (getSession-only can look logged-out after Stripe return).
  */
 export const getSession = cache(async (): Promise<SessionUser | null> => {
   const supabase = await createClient();
-  const { data } = await supabase.auth.getSession();
-  const user = data.session?.user;
-  if (!user) return null;
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) return null;
 
+  const user = data.user;
   const meta = user.user_metadata || {};
   const role = meta.role === "admin" ? "admin" : "customer";
 

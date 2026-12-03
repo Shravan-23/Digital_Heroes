@@ -66,20 +66,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Could not create order" }, { status: 400 });
     }
 
-    // Prefer the live request host so Stripe returns to the same site the user was on
-    // (avoids logout when NEXT_PUBLIC_APP_URL is localhost / a different preview URL).
-    const proto = req.headers.get("x-forwarded-proto") || "https";
-    const host =
-      req.headers.get("x-forwarded-host") ||
-      req.headers.get("host") ||
-      "";
-    const appUrl =
-      (host ? `${proto}://${host}` : null) ||
-      process.env.NEXT_PUBLIC_APP_URL ||
-      "http://localhost:3000";
+    const { resolveAppUrl } = await import("@/lib/app-url");
+    const appUrl = resolveAppUrl(req);
+    // Land on a public complete page first (no dashboard auth gate), then enter dashboard.
     const checkout = await stripe.checkout.sessions.create({
       mode: "payment",
-      success_url: `${appUrl}/dashboard/orders/${order.id}?placed=1&paid=1&session_id={CHECKOUT_SESSION_ID}`,
+      success_url: `${appUrl}/checkout/complete?order_id=${order.id}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${appUrl}/products/${order.product?.slug || ""}?cancelled=1`,
       customer_email: session.email,
       line_items: [

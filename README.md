@@ -7,13 +7,13 @@ Staff run every job from quote to completed in one admin pipeline.
 
 ## Live demo (assignment handoff)
 
-After you deploy to a **new Vercel account**, put the public URL here:
+Live production URL:
 
-`https://your-app.vercel.app`
+`https://digital-heroes-iota-red.vercel.app`
 
-Also set in Vercel:
+**Required on Vercel** (must match production — do **not** leave as localhost):
 
-`NEXT_PUBLIC_APP_URL=https://your-app.vercel.app`
+`NEXT_PUBLIC_APP_URL=https://digital-heroes-iota-red.vercel.app`
 
 Ambiguity decisions are documented in [`DECISIONS.md`](./DECISIONS.md).
 
