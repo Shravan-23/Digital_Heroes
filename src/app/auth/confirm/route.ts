@@ -3,8 +3,8 @@ import { type EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Server-side email confirm for links that use token_hash + type
- * (Supabase email templates / verify redirects).
+ * Server-side Supabase email confirm (token_hash + type).
+ * HR flow: verify email, then send user to Sign in (no auto-login).
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -15,6 +15,9 @@ export async function GET(request: NextRequest) {
     nextRaw.startsWith("/") && !nextRaw.startsWith("//")
       ? nextRaw
       : "/dashboard";
+
+  const loginVerified = `${origin}/login?verified=1&next=${encodeURIComponent(next)}`;
+  const loginFailed = `${origin}/login?error=verification_failed&next=${encodeURIComponent(next)}`;
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -52,11 +55,15 @@ export async function GET(request: NextRequest) {
     });
 
     if (!error) {
-      const response = NextResponse.redirect(`${origin}${next}`);
-      pendingCookies.forEach(({ name, value, options }) => {
-        response.cookies.set(name, value, {
+      // Clear session so they explicitly sign in after verify
+      await supabase.auth.signOut();
+      const response = NextResponse.redirect(loginVerified);
+      // Expire any auth cookies that were set during verify
+      pendingCookies.forEach(({ name, options }) => {
+        response.cookies.set(name, "", {
           ...options,
           path: "/",
+          maxAge: 0,
           sameSite: "lax",
         });
       });
@@ -64,7 +71,6 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Also support legacy ?code= on this path
   const code = searchParams.get("code");
   if (code) {
     return NextResponse.redirect(
@@ -72,7 +78,5 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  return NextResponse.redirect(
-    `${origin}/login?error=verification_failed&next=${encodeURIComponent(next)}`
-  );
+  return NextResponse.redirect(loginFailed);
 }
