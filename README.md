@@ -1,77 +1,206 @@
 # Digital Heroes Print — Web-to-Print Platform (PRD Level 2)
 
-Transactional web-to-print for six divisions: labels & stickers, race & event numbers, MTB boards, stamps, trophies, and laser-cut work.
+Transactional web-to-print for a multi-division print house: labels & stickers, race & event numbers, MTB boards, stamps, trophies, and laser-cut work.
 
-## Live demo
+Customers configure → design / upload → proof → pay → track → reorder.  
+Staff run every job from quote to completed in one admin pipeline.
 
-After Vercel deploy, set this to your public URL:
+## Live demo (assignment handoff)
+
+After you deploy to a **new Vercel account**, put the public URL here:
+
+`https://your-app.vercel.app`
+
+Also set in Vercel:
 
 `NEXT_PUBLIC_APP_URL=https://your-app.vercel.app`
 
-## Quick start
+Ambiguity decisions are documented in [`DECISIONS.md`](./DECISIONS.md).
+
+---
+
+## Demo credentials
+
+| Role     | Email                          | Password            | Entry point   |
+|----------|--------------------------------|---------------------|---------------|
+| Customer | `customer@digitalheroes.print` | `CustomerDemo2026!` | `/login`      |
+| Admin    | `admin@digitalheroes.print`    | `AdminHeroes2026!`  | `/admin`      |
+
+Stripe test card (Checkout): `4242 4242 4242 4242` · any future expiry · any CVC · any postal code.
+
+---
+
+## Quick start (local)
 
 ```bash
 npm install
+# run SQL in Supabase SQL editor (order below)
 npm run db:seed
 npm run dev
 ```
 
-### Demo credentials
+App: [http://localhost:3000](http://localhost:3000)
 
-| Role     | Email                          | Password            |
-|----------|--------------------------------|---------------------|
-| Customer | `customer@digitalheroes.print` | `CustomerDemo2026!` |
-| Admin    | `admin@digitalheroes.print`    | `AdminHeroes2026!`  |
+Useful scripts:
+
+| Script | Purpose |
+|--------|---------|
+| `npm run dev` | Local Next.js server |
+| `npm run build` | Production build check |
+| `npm run db:seed` | Seed divisions / products into Supabase |
+| `npm run audit` | Smoke-test critical API flows |
+
+---
 
 ## Stack
 
-- **Frontend:** Next.js 15, React 19, Tailwind CSS 4
-- **Backend:** Next.js Route Handlers
-- **Auth + DB + Storage:** Supabase (Auth, Postgres, Storage)
-- **Payments:** Stripe Checkout (test mode) with demo fallback
-- **Print engine:** `pdf-lib` server-side PDF + CSV merge
-- **Email:** Outbox + optional Resend (`RESEND_API_KEY`)
+| Layer | Choice |
+|-------|--------|
+| Frontend | Next.js 15 (App Router), React 19, Tailwind CSS 4 |
+| Backend | Next.js Route Handlers (`src/app/api/*`) |
+| Auth / DB / Storage | Supabase (Auth, Postgres, Storage) |
+| Payments | Stripe Checkout (**test mode**) |
+| Print engine | Server-side `pdf-lib` + PNG (`pngjs`) + CSV merge |
+| Email | `email_outbox` table + optional Resend |
+| Accounting | Xero-ready `accounting_payload` on paid orders |
+
+---
 
 ## Environment
 
-Copy `.env.example` → `.env.local` (never commit secrets):
+Copy `.env.example` → `.env.local`. **Never commit secrets.**
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
+
 NEXT_PUBLIC_APP_URL=http://localhost:3000
+
 STRIPE_SECRET_KEY=sk_test_...
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...   # optional for local
-RESEND_API_KEY=                   # optional
+STRIPE_WEBHOOK_SECRET=whsec_...   # optional locally; return URL confirm works without webhook
+
+RESEND_API_KEY=                   # optional — without it, emails stay in email_outbox as logged
 ```
 
-### Supabase setup
+### Supabase SQL (run in order)
 
-1. Run `supabase/schema.sql`
-2. Run `supabase/grants.sql`
-3. Run `supabase/email-outbox.sql` (recommended)
-4. `npm run db:seed`
+1. `supabase/schema.sql` — core tables, RLS
+2. `supabase/grants.sql` — role grants
+3. `supabase/email-outbox.sql` — notification outbox (recommended)
+4. `supabase/app-ready.sql` — if present / needed for storage buckets & policies
+5. `npm run db:seed` — catalogue seed
 
-## Features
+Promote admin after Auth user exists (if needed):
 
-- Parameter-driven catalogue (6 divisions)
-- Instant pricing + volume discounts + VAT
-- Print-area designer + upload path
-- Versioned proofs + approval gate
-- Server-side print PDF / CSV variable-data merge
+```sql
+update profiles set role = 'admin' where email = 'admin@digitalheroes.print';
+```
+
+---
+
+## Features (maps to PRD)
+
+### Catalogue & pricing (§4–5)
+- Six divisions, parameter-driven products (size / material / orientation / qty — not one SKU per size)
+- Instant price calculator with volume discounts + VAT-inclusive totals
+- Stripe Checkout; order + payment captured against the customer account
+- Xero-ready order payload stored on payment
+
+### Designer & proofs (§6–8)
+- In-browser designer locked to print areas (move / resize / rotate)
+- Upload path: PDF, SVG, AI, PNG
+- Real-time proof preview
+- Versioned proofs (v1, v2…), change requests, approval logs
+- **Approval gate** — production files unlock only after approve
+
+### Print engine (§7)
+- Server-side high-res PDF / PNG with bleed rules
+- CSV variable-data merge (race / bulk jobs)
+- Per-placeholder shrink-to-fit / tracking / min–max font
+- Naming: `OrderID_ProductType_Date_Output`
+- Admin-only download; customers never see production binaries
+
+### Customer dashboard (§9–10)
+- Profile / settings
+- Order history + status
 - Saved designs + one-click reorder
-- Customer dashboard + invoices
-- Admin production pipeline, downloads, users, reports
-- Stripe Checkout + Xero-ready order payload
-- Email notifications (order / proof / completion)
+- Active proofs + version state
+- Downloadable invoices / receipts
 
-## Deploy (assignment)
+### Admin production (§11)
+- Pipeline: Quote → Order → Artwork → Proof → Production → Completed
+- Search / filter by status, customer, date, product
+- Ready-for-production indicators + file download
+- Users, products/templates view, reports / analytics
+- Archive of completed jobs
 
-1. New Vercel project (new account)
-2. New Supabase project (already done)
-3. Set env vars in Vercel
-4. Deploy — public URL is the handoff link
+### Technical / scalability (§13–14)
+- Mobile-responsive UI, JWT session auth
+- Email notifications (order / proof / completion) via outbox
+- New divisions via catalogue + re-seed (documented in `DECISIONS.md`)
+- API-shaped backend ready for a future mobile client
+- Accounting path ready for full Xero later
 
-See `DECISIONS.md` for ambiguity resolutions.
+---
+
+## Key routes
+
+| Area | Path |
+|------|------|
+| Home / divisions | `/` |
+| Gallery | `/gallery` |
+| Product configure | `/products/[slug]` |
+| Login / register | `/login`, `/register` |
+| Customer dashboard | `/dashboard` |
+| Orders / proofs / designs / settings | `/dashboard/orders`, `/dashboard/proofs`, `/dashboard/designs`, `/dashboard/settings` |
+| Admin home | `/admin` |
+| Admin jobs / users / reports / archive | `/admin/orders`, `/admin/users`, `/admin/reports`, `/admin/archive` |
+
+---
+
+## Deploy (mandatory for submission)
+
+PRD §15 requires a **public URL**.
+
+1. Create a **new** Vercel account / project (assignment constraint).
+2. Use your **assignment** Supabase project (not a personal leftover).
+3. Add all env vars in Vercel → Settings → Environment Variables.
+4. Set `NEXT_PUBLIC_APP_URL` to the production `https://….vercel.app` URL.
+5. Deploy — that URL is what you hand over with the demo credentials above.
+
+```bash
+npx vercel login
+npx vercel --yes
+npx vercel --prod --yes
+```
+
+---
+
+## Reviewer test checklist (PRD §16)
+
+- [ ] Signup / login (customer + admin)
+- [ ] Product configuration & live pricing
+- [ ] Volume-discount calculation (e.g. qty ≥ 100)
+- [ ] Designer print-area constraints
+- [ ] Proof versioning, change request, approval gate
+- [ ] Print-file + CSV merge after approve
+- [ ] One-click reorder
+- [ ] Admin pipeline + production file download
+- [ ] Responsive on mobile & desktop
+- [ ] Stripe test Checkout with `4242…`
+
+---
+
+## Project layout (high level)
+
+```
+src/app/(shop)/     # storefront + customer dashboard
+src/app/admin/      # production console
+src/app/api/        # auth, orders, proofs, stripe, invoices, admin
+src/components/     # UI, designer, nav
+src/lib/            # pricing, print-engine, email, catalogue, auth
+supabase/           # schema, grants, seed, outbox
+public/gallery/     # local sample artwork
+```
