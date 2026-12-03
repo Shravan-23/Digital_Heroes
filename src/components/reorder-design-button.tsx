@@ -1,11 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "./ui";
 
 export function ReorderDesignButton({ designId }: { designId: string }) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
 
   async function reorder() {
@@ -18,10 +16,9 @@ export function ReorderDesignButton({ designId }: { designId: string }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      router.push(`/dashboard/orders/${data.order.id}?placed=1`);
+      window.location.assign(`/dashboard/orders/${data.order.id}?placed=1`);
     } catch {
       alert("Reorder failed — please try again");
-    } finally {
       setBusy(false);
     }
   }

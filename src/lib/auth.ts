@@ -1,7 +1,9 @@
+import { cache } from "react";
 import type { SessionUser } from "./store/types";
 import { createAdminClient } from "./supabase/admin";
 import { createClient } from "./supabase/server";
 import { mapProfile } from "./mappers";
+import { validateEmail, validatePassword } from "./validation";
 
 export async function registerUser(input: {
   email: string;
@@ -9,10 +11,11 @@ export async function registerUser(input: {
   fullName: string;
   company?: string;
 }) {
-  const email = input.email.trim().toLowerCase();
-  if (!email || input.password.length < 8) {
-    throw new Error("Valid email and password (8+ chars) required");
-  }
+  const emailCheck = validateEmail(input.email);
+  if (!emailCheck.ok) throw new Error(emailCheck.error);
+  const passwordCheck = validatePassword(input.password);
+  if (!passwordCheck.ok) throw new Error(passwordCheck.error);
+  const email = emailCheck.email;
 
   const fullName = input.fullName.trim() || email.split("@")[0];
   const admin = createAdminClient();
@@ -55,20 +58,49 @@ export async function registerUser(input: {
 }
 
 export async function loginUser(email: string, password: string) {
+  const emailCheck = validateEmail(email);
+  if (!emailCheck.ok) throw new Error(emailCheck.error);
+  if (!password) throw new Error("Password is required");
+
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword({
-    email: email.trim().toLowerCase(),
+    email: emailCheck.email,
     password,
   });
   if (error) throw new Error(error.message);
   if (!data.user) throw new Error("Login failed");
 
-  const profile = await getProfileById(data.user.id);
+  const meta = data.user.user_metadata || {};
+  let fullName =
+    (typeof meta.full_name === "string" && meta.full_name) ||
+    data.user.email ||
+    "User";
+  let role: "customer" | "admin" = meta.role === "admin" ? "admin" : "customer";
+
+  // Only hit profiles DB when JWT metadata is incomplete (keeps sign-in fast)
+  if (!meta.full_name || meta.role == null) {
+    const profile = await getProfileByIdUncached(data.user.id);
+    if (profile) {
+      fullName = profile.fullName;
+      role = profile.role;
+      // Fire-and-forget JWT sync — do not block the login response
+      void createAdminClient()
+        .auth.admin.updateUserById(data.user.id, {
+          user_metadata: {
+            full_name: profile.fullName,
+            company: profile.company || null,
+            role: profile.role,
+          },
+        })
+        .catch(() => undefined);
+    }
+  }
+
   return {
     id: data.user.id,
     email: data.user.email || email,
-    fullName: profile?.fullName || data.user.email || "User",
-    role: profile?.role || "customer",
+    fullName,
+    role,
   } satisfies SessionUser;
 }
 
@@ -77,18 +109,29 @@ export async function logoutUser() {
   await supabase.auth.signOut();
 }
 
-export async function getSession(): Promise<SessionUser | null> {
+/**
+ * Fast session read from the JWT cookie — no Auth API round-trip.
+ * Cached per React request so header + layout + page share one decode.
+ */
+export const getSession = cache(async (): Promise<SessionUser | null> => {
   const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return null;
-  const profile = await getProfileById(data.user.id);
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (!user) return null;
+
+  const meta = user.user_metadata || {};
+  const role = meta.role === "admin" ? "admin" : "customer";
+
   return {
-    id: data.user.id,
-    email: data.user.email || "",
-    fullName: profile?.fullName || data.user.email || "User",
-    role: profile?.role || "customer",
+    id: user.id,
+    email: user.email || "",
+    fullName:
+      (typeof meta.full_name === "string" && meta.full_name) ||
+      user.email ||
+      "User",
+    role,
   };
-}
+});
 
 export async function requireUser() {
   const session = await getSession();
@@ -102,13 +145,13 @@ export async function requireAdmin() {
   return session;
 }
 
-export async function getProfile() {
+export const getProfile = cache(async () => {
   const session = await getSession();
   if (!session) return null;
   return getProfileById(session.id);
-}
+});
 
-async function getProfileById(id: string) {
+const getProfileByIdUncached = async (id: string) => {
   const admin = createAdminClient();
   const { data } = await admin
     .from("profiles")
@@ -116,4 +159,46 @@ async function getProfileById(id: string) {
     .eq("id", id)
     .maybeSingle();
   return data ? mapProfile(data) : null;
+};
+
+export const getProfileById = cache(getProfileByIdUncached);
+
+export async function updateProfile(
+  userId: string,
+  input: { fullName: string; company?: string; phone?: string }
+) {
+  const fullName = input.fullName.trim();
+  if (fullName.length < 2) {
+    throw new Error("Full name must be at least 2 characters");
+  }
+
+  const admin = createAdminClient();
+  const company = input.company?.trim() || null;
+  const phone = input.phone?.trim() || null;
+
+  const { data, error } = await admin
+    .from("profiles")
+    .update({
+      full_name: fullName,
+      company,
+      phone,
+    })
+    .eq("id", userId)
+    .select("*")
+    .single();
+
+  if (error) throw new Error(error.message);
+
+  // Keep JWT claims in sync for fast header/session reads
+  await admin.auth.admin
+    .updateUserById(userId, {
+      user_metadata: {
+        full_name: fullName,
+        company,
+        role: data.role === "admin" ? "admin" : "customer",
+      },
+    })
+    .catch(() => undefined);
+
+  return mapProfile(data);
 }

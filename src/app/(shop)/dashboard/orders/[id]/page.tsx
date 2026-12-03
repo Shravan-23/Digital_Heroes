@@ -6,6 +6,7 @@ import { Badge, StatusTone } from "@/components/ui";
 import { formatMoney } from "@/lib/pricing";
 import { Pipeline } from "@/components/pipeline";
 import { OrderActions } from "@/components/order-actions";
+import { ConfirmStripeReturn } from "@/components/confirm-stripe-return";
 import { format } from "date-fns";
 
 export default async function OrderDetailPage({
@@ -13,7 +14,7 @@ export default async function OrderDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ placed?: string }>;
+  searchParams: Promise<{ placed?: string; paid?: string; cancelled?: string }>;
 }) {
   const session = await getSession();
   const { id } = await params;
@@ -27,9 +28,15 @@ export default async function OrderDetailPage({
 
   return (
     <div className="space-y-6">
-      {sp.placed ? (
+      <ConfirmStripeReturn orderId={order.id} shouldConfirm={sp.paid === "1"} />
+      {sp.placed && sp.paid !== "1" ? (
         <div className="border border-ok/30 bg-emerald-50 px-4 py-3 text-sm text-ok">
           Order placed. Review and approve the proof to release production files.
+        </div>
+      ) : null}
+      {sp.cancelled ? (
+        <div className="border border-warn/30 bg-amber-50 px-4 py-3 text-sm text-warn">
+          Stripe checkout was cancelled. You can pay again from a new order.
         </div>
       ) : null}
 
@@ -102,7 +109,8 @@ export default async function OrderDetailPage({
                   ) : null}
                   {p.approvedAt ? (
                     <span className="mt-1 block text-xs text-ok">
-                      Approved {format(new Date(p.approvedAt), "dd MMM yyyy HH:mm")}
+                      Approved by {p.approvedByName || "customer"} ·{" "}
+                      {format(new Date(p.approvedAt), "dd MMM yyyy HH:mm")}
                     </span>
                   ) : null}
                 </span>

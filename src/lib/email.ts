@@ -1,4 +1,5 @@
 import { createAdminClient } from "./supabase/admin";
+import { normalizeEmail, validateEmail } from "./validation";
 
 export type EmailTemplate =
   | "order_placed"
@@ -20,11 +21,18 @@ export async function sendAppEmail(input: {
   template: EmailTemplate;
   meta?: Record<string, unknown>;
 }) {
+  const checked = validateEmail(input.to);
+  const to = checked.ok ? checked.email : normalizeEmail(input.to);
+  if (!to) {
+    console.error("[email] missing recipient", input.template);
+    return { ok: false as const, error: "Missing recipient email" };
+  }
+
   const admin = createAdminClient();
   const { data: row, error } = await admin
     .from("email_outbox")
     .insert({
-      to_email: input.to,
+      to_email: to,
       subject: input.subject,
       body: input.body,
       template: input.template,
@@ -36,7 +44,7 @@ export async function sendAppEmail(input: {
 
   if (error) {
     // Table may not exist yet — still log for reviewers
-    console.info("[email]", input.template, "→", input.to, input.subject);
+    console.info("[email]", input.template, "→", to, input.subject);
     console.error("email_outbox insert failed", error.message);
     return { ok: false as const, error: error.message };
   }
@@ -54,7 +62,7 @@ export async function sendAppEmail(input: {
           from:
             process.env.EMAIL_FROM ||
             "Digital Heroes Print <onboarding@resend.dev>",
-          to: [input.to],
+          to: [to],
           subject: input.subject,
           text: input.body,
         }),

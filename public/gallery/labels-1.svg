@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1a1208"/>
+      <stop offset="100%" stop-color="#3d2314"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="rgba(255,255,255,0.18)"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#g)"/>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  
+      <rect x="90" y="120" width="280" height="180" rx="18" fill="#FF5A1F"/>
+      <rect x="110" y="145" width="240" height="50" rx="8" fill="#fff"/>
+      <text x="230" y="178" text-anchor="middle" font-family="Arial,sans-serif" font-size="22" font-weight="700" fill="#1a1208">DIGITAL HEROES</text>
+      <text x="230" y="245" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" fill="#fff">VINYL · DIE-CUT</text>
+      <circle cx="520" cy="210" r="110" fill="#fff"/>
+      <circle cx="520" cy="210" r="88" fill="#FF5A1F"/>
+      <text x="520" y="218" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" font-weight="700" fill="#fff">DH</text>
+      <rect x="430" y="360" width="220" height="90" rx="12" fill="#f4ebe3"/>
+      <text x="540" y="415" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" font-weight="600" fill="#1a1208">SAMPLE ROLL</text>
+    
+</svg>

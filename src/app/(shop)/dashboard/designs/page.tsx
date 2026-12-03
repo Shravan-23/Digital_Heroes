@@ -11,15 +11,16 @@ export default async function DesignsPage() {
 
   return (
     <div>
-      <h1 className="font-display text-3xl font-semibold">Saved designs</h1>
-      <p className="mt-1 text-sm text-ink-soft">
+      <p className="page-kicker">Library</p>
+      <h1 className="page-title">Saved designs</h1>
+      <p className="page-lede">
         Approved artwork stays on your account for fast repeat ordering.
       </p>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+      <div className="mt-7 grid gap-4 sm:grid-cols-2">
         {designs.map((d) => (
-          <article key={d.id} className="panel overflow-hidden">
-            <div className="aspect-[4/3] bg-paper-2">
+          <article key={d.id} className="overflow-hidden border border-line bg-white">
+            <div className="aspect-[4/3] bg-[#ecece7]">
               {d.previewUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -39,7 +40,11 @@ export default async function DesignsPage() {
                   <h2 className="font-display text-lg font-semibold">{d.name}</h2>
                   <p className="text-sm text-ink-soft">{d.product?.name}</p>
                 </div>
-                {d.isApproved ? <Badge tone="ok">Approved</Badge> : <Badge>Draft</Badge>}
+                {d.isApproved ? (
+                  <Badge tone="ok">Approved</Badge>
+                ) : (
+                  <Badge>Draft</Badge>
+                )}
               </div>
               <p className="text-xs text-ink-soft">
                 Updated {format(new Date(d.updatedAt), "dd MMM yyyy")}
@@ -47,7 +52,7 @@ export default async function DesignsPage() {
               <div className="flex flex-wrap gap-2">
                 <ReorderDesignButton designId={d.id} />
                 {d.product ? (
-                  <Link href={`/products/${d.product.slug}`}>
+                  <Link href={`/products/${d.product.slug}`} prefetch>
                     <Button size="sm" variant="soft">
                       Open product
                     </Button>
@@ -60,7 +65,7 @@ export default async function DesignsPage() {
       </div>
 
       {designs.length === 0 ? (
-        <div className="panel mt-6 p-10 text-center">
+        <div className="mt-6 border border-line bg-white px-6 py-10 text-center">
           <p className="font-display text-xl font-semibold">No saved designs</p>
           <p className="mt-2 text-sm text-ink-soft">
             Designs are stored when you configure a product and save or checkout.

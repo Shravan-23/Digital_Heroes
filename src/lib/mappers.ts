@@ -1,3 +1,4 @@
+import { resolvePreviewUrl } from "./preview";
 import type {
   Design,
   DesignTemplate,
@@ -26,14 +27,18 @@ export function mapProfile(row: Record<string, unknown>): Profile {
 }
 
 export function mapDesign(row: Record<string, unknown>, product?: Product): Design {
+  const canvasJson = (row.canvas_json || {}) as DesignTemplate;
   return {
     id: String(row.id),
     userId: String(row.user_id),
     productId: String(row.product_id),
     name: String(row.name),
     config: (row.config || {}) as ProductConfig,
-    canvasJson: (row.canvas_json || {}) as DesignTemplate,
-    previewUrl: row.preview_url ? String(row.preview_url) : undefined,
+    canvasJson,
+    previewUrl: resolvePreviewUrl(
+      row.preview_url ? String(row.preview_url) : undefined,
+      canvasJson
+    ),
     isApproved: Boolean(row.is_approved),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -42,15 +47,22 @@ export function mapDesign(row: Record<string, unknown>, product?: Product): Desi
 }
 
 export function mapProof(row: Record<string, unknown>): Proof {
+  const canvasJson = (row.canvas_json || {}) as DesignTemplate;
   return {
     id: String(row.id),
     orderId: String(row.order_id),
     version: Number(row.version),
     status: row.status as ProofStatus,
-    previewUrl: row.preview_url ? String(row.preview_url) : undefined,
-    canvasJson: (row.canvas_json || {}) as DesignTemplate,
+    previewUrl: resolvePreviewUrl(
+      row.preview_url ? String(row.preview_url) : undefined,
+      canvasJson
+    ),
+    canvasJson,
     changeRequest: row.change_request ? String(row.change_request) : undefined,
     approvedBy: row.approved_by ? String(row.approved_by) : undefined,
+    approvedByName: row.approved_by_name
+      ? String(row.approved_by_name)
+      : undefined,
     approvedAt: row.approved_at ? String(row.approved_at) : undefined,
     createdAt: String(row.created_at),
   };

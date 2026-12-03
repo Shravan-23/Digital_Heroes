@@ -1,44 +1,54 @@
 import Link from "next/link";
 import { getProfile, getSession } from "@/lib/auth";
-import { listDesigns, listOrdersForUser } from "@/lib/orders";
+import {
+  listDesigns,
+  listOrdersForUser,
+  listProofsForUser,
+} from "@/lib/orders";
 import { Badge, Button, StatusTone } from "@/components/ui";
 import { formatMoney } from "@/lib/pricing";
-import { Pipeline } from "@/components/pipeline";
 
 export default async function DashboardPage() {
   const session = await getSession();
-  const profile = await getProfile();
-  const orders = await listOrdersForUser(session!.id);
-  const designs = await listDesigns(session!.id);
-  const activeProofs = orders.flatMap((o) =>
-    (o.proofs || [])
-      .filter((p) => p.status === "pending" || p.status === "changes_requested")
-      .map((p) => ({ order: o, proof: p }))
+  const [profile, orders, designs, proofRows] = await Promise.all([
+    getProfile(),
+    listOrdersForUser(session!.id),
+    listDesigns(session!.id),
+    listProofsForUser(session!.id),
+  ]);
+
+  const openProofs = proofRows.filter(
+    (r) =>
+      r.proof.status === "pending" || r.proof.status === "changes_requested"
   );
 
   return (
     <div className="space-y-8">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">
-          Account
-        </p>
-        <h1 className="mt-2 font-display text-4xl font-semibold">
-          {profile?.fullName}
-        </h1>
-        <p className="mt-1 text-ink-soft">
+        <p className="page-kicker">Account</p>
+        <h1 className="page-title">{profile?.fullName}</h1>
+        <p className="page-lede">
           {profile?.email}
           {profile?.company ? ` · ${profile.company}` : ""}
+          {profile?.phone ? ` · ${profile.phone}` : ""}
         </p>
+        <Link
+          href="/dashboard/settings"
+          className="mt-3 inline-block text-sm font-semibold text-accent hover:text-ink"
+          prefetch
+        >
+          Manage profile & settings →
+        </Link>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         {[
           ["Orders", String(orders.length)],
           ["Saved designs", String(designs.length)],
-          ["Open proofs", String(activeProofs.length)],
+          ["Open proofs", String(openProofs.length)],
         ].map(([label, value]) => (
-          <div key={label} className="panel p-5">
-            <p className="text-xs uppercase tracking-[0.12em] text-ink-soft">
+          <div key={label} className="border border-line bg-white p-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-soft">
               {label}
             </p>
             <p className="mt-2 font-display text-3xl font-semibold">{value}</p>
@@ -47,37 +57,37 @@ export default async function DashboardPage() {
       </div>
 
       <section>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-display text-2xl font-semibold">Recent orders</h2>
-          <Link href="/dashboard/orders" className="text-sm font-semibold">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-semibold">Recent orders</h2>
+          <Link
+            href="/dashboard/orders"
+            className="text-sm font-semibold text-ink-soft hover:text-accent"
+            prefetch
+          >
             View all
           </Link>
         </div>
-        <div className="space-y-3">
+        <div className="space-y-2">
           {orders.slice(0, 4).map((order) => (
             <Link
               key={order.id}
               href={`/dashboard/orders/${order.id}`}
-              className="panel block p-4 transition hover:border-ink"
+              prefetch
+              className="flex flex-wrap items-center justify-between gap-3 border border-line bg-white px-4 py-3 transition hover:border-ink"
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-display text-lg font-semibold">
-                    {order.orderNumber}
-                  </p>
-                  <p className="text-sm text-ink-soft">
-                    {order.product?.name} · {formatMoney(order.total)}
-                  </p>
-                </div>
-                <Badge tone={StatusTone(order.status)}>{order.status}</Badge>
+              <div>
+                <p className="font-display text-base font-semibold">
+                  {order.orderNumber}
+                </p>
+                <p className="text-sm text-ink-soft">
+                  {order.product?.name} · {formatMoney(order.total)}
+                </p>
               </div>
-              <div className="mt-4">
-                <Pipeline status={order.status} />
-              </div>
+              <Badge tone={StatusTone(order.status)}>{order.status}</Badge>
             </Link>
           ))}
           {orders.length === 0 ? (
-            <div className="panel p-8 text-center">
+            <div className="border border-line bg-white px-6 py-10 text-center">
               <p className="font-display text-xl font-semibold">No orders yet</p>
               <p className="mt-2 text-sm text-ink-soft">
                 Configure a product and place your first job.
@@ -91,26 +101,27 @@ export default async function DashboardPage() {
       </section>
 
       <section>
-        <h2 className="mb-4 font-display text-2xl font-semibold">
+        <h2 className="mb-4 font-display text-xl font-semibold">
           Active proofs
         </h2>
-        <div className="space-y-3">
-          {activeProofs.map(({ order, proof }) => (
+        <div className="space-y-2">
+          {openProofs.slice(0, 5).map(({ orderId, orderNumber, proof }) => (
             <Link
               key={proof.id}
-              href={`/dashboard/orders/${order.id}`}
-              className="panel flex items-center justify-between gap-3 p-4"
+              href={`/dashboard/orders/${orderId}`}
+              prefetch
+              className="flex items-center justify-between gap-3 border border-line bg-white px-4 py-3"
             >
               <div>
                 <p className="font-semibold">
-                  {order.orderNumber} · Proof v{proof.version}
+                  {orderNumber} · Proof v{proof.version}
                 </p>
                 <p className="text-sm text-ink-soft">{proof.status}</p>
               </div>
               <Badge tone={StatusTone(proof.status)}>{proof.status}</Badge>
             </Link>
           ))}
-          {activeProofs.length === 0 ? (
+          {openProofs.length === 0 ? (
             <p className="text-sm text-ink-soft">No proofs waiting on you.</p>
           ) : null}
         </div>

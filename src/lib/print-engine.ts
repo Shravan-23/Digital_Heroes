@@ -1,7 +1,8 @@
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { PDFDocument, rgb, StandardFonts, degrees } from "pdf-lib";
 import type { DesignElement, DesignTemplate, Product } from "./types";
 import { applyVariableRow } from "./fit-text";
 import { printFileName } from "./utils";
+import { rasteriseDesignPng } from "./png-encode";
 
 export interface GeneratedFile {
   fileName: string;
@@ -20,14 +21,33 @@ export async function generatePrintFiles(opts: {
   product: Product;
   canvas: DesignTemplate;
   variableRows?: Record<string, string>[];
+  sizeId?: string;
 }): Promise<GeneratedFile[]> {
-  const { orderId, product, canvas, variableRows } = opts;
+  const { orderId, product, canvas, variableRows, sizeId } = opts;
   const date = new Date();
   const typeSlug = product.slug.replace(/-/g, "");
   const files: GeneratedFile[] = [];
+  const size =
+    product.sizeOptions.find((s) => s.id === sizeId) || product.sizeOptions[0];
+
+  // If customer uploaded finished PDF/AI artwork, include the original bytes
+  if (canvas.uploadedArtwork?.dataUrl) {
+    const raw = dataUrlToBytes(canvas.uploadedArtwork.dataUrl);
+    if (raw) {
+      const ext =
+        canvas.uploadedArtwork.fileName.split(".").pop()?.toLowerCase() ||
+        "bin";
+      const mime = canvas.uploadedArtwork.mimeType || "application/octet-stream";
+      files.push({
+        fileName: `${printFileName(orderId, typeSlug, date, "UploadedArtwork")}.${ext}`,
+        mimeType: mime,
+        bytes: raw,
+        fileType: mime.includes("pdf") ? "pdf" : "csv_bundle",
+      });
+    }
+  }
 
   if (variableRows?.length && product.supportsVariableData) {
-    // One artwork PDF page per CSV row
     const pdf = await PDFDocument.create();
     const font = await pdf.embedFont(StandardFonts.HelveticaBold);
     const fontReg = await pdf.embedFont(StandardFonts.Helvetica);
@@ -39,7 +59,7 @@ export async function generatePrintFiles(opts: {
         row
       );
       const pageCanvas = { ...canvas, elements: fitted };
-      await drawPage(pdf, pageCanvas, product, font, fontReg);
+      await drawPage(pdf, pageCanvas, product, size, font, fontReg);
     }
 
     const bytes = await pdf.save();
@@ -50,7 +70,6 @@ export async function generatePrintFiles(opts: {
       fileType: "pdf",
     });
 
-    // Also emit the source CSV as a sidecar for production
     const headers = Array.from(
       new Set(variableRows.flatMap((r) => Object.keys(r)))
     );
@@ -70,7 +89,7 @@ export async function generatePrintFiles(opts: {
     const pdf = await PDFDocument.create();
     const font = await pdf.embedFont(StandardFonts.HelveticaBold);
     const fontReg = await pdf.embedFont(StandardFonts.Helvetica);
-    await drawPage(pdf, canvas, product, font, fontReg);
+    await drawPage(pdf, canvas, product, size, font, fontReg);
     const bytes = await pdf.save();
     files.push({
       fileName: `${printFileName(orderId, typeSlug, date, "PrintReady")}.pdf`,
@@ -80,15 +99,12 @@ export async function generatePrintFiles(opts: {
     });
   }
 
-  // PNG proof master (rasterised summary page as simple PDF-derived placeholder)
-  // We emit a lightweight SVG-as-PNG substitute: a text PNG header file for download
-  // Real rasterisation would use sharp/canvas; here we produce a PNG-compatible
-  // minimal valid 1×1 and a richer SVG sidecar named as preview PNG metadata alternative.
-  const previewSvg = renderSvgPreview(canvas, product);
+  // Real PNG production preview (PRD: high-resolution PDF and PNG)
+  const pngBytes = rasteriseDesignPng(canvas, product);
   files.push({
-    fileName: `${printFileName(orderId, typeSlug, date, "Preview")}.svg`,
-    mimeType: "image/svg+xml",
-    bytes: new TextEncoder().encode(previewSvg),
+    fileName: `${printFileName(orderId, typeSlug, date, "Preview")}.png`,
+    mimeType: "image/png",
+    bytes: pngBytes,
     fileType: "png",
   });
 
@@ -99,11 +115,10 @@ async function drawPage(
   pdf: PDFDocument,
   canvas: DesignTemplate,
   product: Product,
+  size: { widthMm: number; heightMm: number } | undefined,
   fontBold: Awaited<ReturnType<PDFDocument["embedFont"]>>,
   fontReg: Awaited<ReturnType<PDFDocument["embedFont"]>>
 ) {
-  const size = product.sizeOptions[0];
-  // Convert mm to points (1 mm ≈ 2.83465 pt), include bleed
   const bleedPt = product.bleedMm * 2.83465;
   const widthPt = (size?.widthMm ?? 100) * 2.83465 + bleedPt * 2;
   const heightPt = (size?.heightMm ?? 100) * 2.83465 + bleedPt * 2;
@@ -122,6 +137,7 @@ async function drawPage(
   const sy = (heightPt - bleedPt * 2) / canvas.artboardHeight;
 
   for (const el of canvas.elements) {
+    const rotation = el.rotation || 0;
     if (el.type === "text" && el.text) {
       const color = hexToRgb(el.color || "#111111");
       const fontSize = (el.fontSize || 16) * Math.min(sx, sy);
@@ -142,6 +158,7 @@ async function drawPage(
         size: fontSize,
         font,
         color: rgb(color.r, color.g, color.b),
+        rotate: degrees(rotation),
       });
     }
 
@@ -153,57 +170,31 @@ async function drawPage(
         width: el.width * sx,
         height: el.height * sy,
         color: rgb(fill.r, fill.g, fill.b),
+        rotate: degrees(rotation),
       });
     }
   }
 
-  // Crop / bleed marks note in PDF metadata corner (outside print area lightly)
-  page.drawText(`Bleed ${product.bleedMm}mm · ${product.dpi}dpi`, {
-    x: bleedPt,
-    y: 4,
-    size: 6,
-    font: fontReg,
-    color: rgb(0.6, 0.6, 0.6),
-  });
-}
-
-function renderSvgPreview(canvas: DesignTemplate, product: Product): string {
-  const { artboardWidth: w, artboardHeight: h, background, elements } = canvas;
-  const pa = product.printArea;
-  const els = elements
-    .map((el) => elementToSvg(el))
-    .join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <rect width="100%" height="100%" fill="${background}"/>
-  <rect x="${pa.x * w}" y="${pa.y * h}" width="${pa.w * w}" height="${pa.h * h}"
-    fill="none" stroke="#FF5A1F" stroke-width="2" stroke-dasharray="6 4" opacity="0.5"/>
-  ${els}
-</svg>`;
-}
-
-function elementToSvg(el: DesignElement): string {
-  if (el.type === "text") {
-    const anchor =
-      el.align === "center" ? "middle" : el.align === "right" ? "end" : "start";
-    const x =
-      el.align === "center"
-        ? el.x + el.width / 2
-        : el.align === "right"
-          ? el.x + el.width
-          : el.x;
-    return `<text x="${x}" y="${el.y + (el.fontSize || 16)}" font-family="${el.fontFamily || "sans-serif"}" font-size="${el.fontSize || 16}" font-weight="${el.fontWeight || 400}" fill="${el.color || "#111"}" text-anchor="${anchor}" letter-spacing="${el.letterSpacing || 0}">${escapeXml(el.text || "")}</text>`;
-  }
-  if (el.type === "shape") {
-    if (el.shape === "circle") {
-      return `<ellipse cx="${el.x + el.width / 2}" cy="${el.y + el.height / 2}" rx="${el.width / 2}" ry="${el.height / 2}" fill="${el.fill || "#ccc"}"/>`;
+  page.drawText(
+    `Bleed ${product.bleedMm}mm · ${product.dpi}dpi · ${size?.widthMm ?? "?"}×${size?.heightMm ?? "?"}mm`,
+    {
+      x: bleedPt,
+      y: 4,
+      size: 6,
+      font: fontReg,
+      color: rgb(0.6, 0.6, 0.6),
     }
-    return `<rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" fill="${el.fill || "#ccc"}"/>`;
+  );
+}
+
+function dataUrlToBytes(dataUrl: string): Uint8Array | null {
+  const match = /^data:([^;]+);base64,([\s\S]+)$/.exec(dataUrl);
+  if (!match) return null;
+  try {
+    return Uint8Array.from(Buffer.from(match[2], "base64"));
+  } catch {
+    return null;
   }
-  if (el.type === "image" && el.src) {
-    return `<image href="${escapeXml(el.src)}" x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" preserveAspectRatio="xMidYMid meet"/>`;
-  }
-  return "";
 }
 
 function hexToRgb(hex: string) {
@@ -221,14 +212,6 @@ function hexToRgb(hex: string) {
     g: ((n >> 8) & 255) / 255,
     b: (n & 255) / 255,
   };
-}
-
-function escapeXml(s: string) {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function csvEscape(s: string) {

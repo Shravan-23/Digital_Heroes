@@ -1,34 +1,47 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button, Input } from "@/components/ui";
+import { normalizeEmail, validateEmail, validatePassword } from "@/lib/validation";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("customer@digitalheroes.print");
   const [password, setPassword] = useState("CustomerDemo2026!");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [touched, setTouched] = useState({ email: false, password: false });
+
+  const emailCheck = useMemo(() => validateEmail(email), [email]);
+  const passwordCheck = useMemo(() => validatePassword(password), [password]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setTouched({ email: true, password: true });
+    if (!emailCheck.ok) {
+      setError(emailCheck.error);
+      return;
+    }
+    if (!passwordCheck.ok) {
+      setError(passwordCheck.error);
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: emailCheck.email, password }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Login failed");
-      router.push(data.user.role === "admin" ? "/admin" : "/dashboard");
-      router.refresh();
+      window.location.assign(
+        data.user.role === "admin" ? "/admin" : "/dashboard"
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
-    } finally {
       setBusy(false);
     }
   }
@@ -44,27 +57,52 @@ export default function LoginPage() {
         account.
       </p>
 
-      <form onSubmit={onSubmit} className="panel mt-8 space-y-4 p-6">
-        <Input
-          label="Email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <Input
-          label="Password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
+      <form onSubmit={onSubmit} className="panel mt-8 space-y-4 p-6" noValidate>
+        <div>
+          <Input
+            label="Email"
+            type="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="email"
+            value={email}
+            onChange={(e) => setEmail(normalizeEmail(e.target.value))}
+            onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+            required
+          />
+          {touched.email && !emailCheck.ok ? (
+            <p className="mt-1.5 text-xs text-red-700">{emailCheck.error}</p>
+          ) : (
+            <p className="mt-1.5 text-xs text-ink-soft">
+              Stored and submitted in lowercase only.
+            </p>
+          )}
+        </div>
+        <div>
+          <Input
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onBlur={() => setTouched((t) => ({ ...t, password: true }))}
+            required
+          />
+          {touched.password && !passwordCheck.ok ? (
+            <p className="mt-1.5 text-xs text-red-700">{passwordCheck.error}</p>
+          ) : null}
+        </div>
         {error ? (
           <p className="rounded-[2px] bg-red-50 px-3 py-2 text-sm text-red-700">
             {error}
           </p>
         ) : null}
-        <Button className="w-full" disabled={busy}>
+        <Button
+          className="w-full"
+          disabled={busy || !emailCheck.ok || !passwordCheck.ok}
+        >
           {busy ? "Signing in…" : "Sign in"}
         </Button>
       </form>
@@ -76,6 +114,7 @@ export default function LoginPage() {
           onClick={() => {
             setEmail("customer@digitalheroes.print");
             setPassword("CustomerDemo2026!");
+            setError(null);
           }}
         >
           Fill customer demo →
@@ -86,6 +125,7 @@ export default function LoginPage() {
           onClick={() => {
             setEmail("admin@digitalheroes.print");
             setPassword("AdminHeroes2026!");
+            setError(null);
           }}
         >
           Fill admin demo →

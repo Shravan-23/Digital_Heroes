@@ -9,10 +9,7 @@ export const DIVISIONS: ProductDivision[] = [
       "Vinyl, paper and specialty stocks with parameter-driven sizing. No SKU sprawl — configure width, height and finish live.",
     accent: "#FF5A1F",
     sortOrder: 1,
-    galleryImages: [
-      "https://images.unsplash.com/photo-1586075010923-2ddaba04b4e4?w=800&q=80",
-      "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&q=80",
-    ],
+    galleryImages: ["/gallery/labels-1.svg", "/gallery/labels-2.svg"],
   },
   {
     id: "race",
@@ -22,10 +19,7 @@ export const DIVISIONS: ProductDivision[] = [
       "Bulk race plates with CSV merge, shrink-to-fit numbering and waterproof stocks for trail, road and festival work.",
     accent: "#1F6FEB",
     sortOrder: 2,
-    galleryImages: [
-      "https://images.unsplash.com/photo-1552674605-db6ffd4facb5?w=800&q=80",
-      "https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?w=800&q=80",
-    ],
+    galleryImages: ["/gallery/race-1.svg", "/gallery/race-2.svg"],
   },
   {
     id: "mtb",
@@ -35,10 +29,7 @@ export const DIVISIONS: ProductDivision[] = [
       "Large-format trail and event boards with constrained design zones so nothing drifts into the frame margin.",
     accent: "#0F7B4B",
     sortOrder: 3,
-    galleryImages: [
-      "https://images.unsplash.com/photo-1576435728678-68d0fbf94e91?w=800&q=80",
-      "https://images.unsplash.com/photo-1517649763962-0c623066027b?w=800&q=80",
-    ],
+    galleryImages: ["/gallery/mtb-1.svg", "/gallery/mtb-2.svg"],
   },
   {
     id: "stamps",
@@ -48,9 +39,7 @@ export const DIVISIONS: ProductDivision[] = [
       "Text and logo stamps with fixed imprint areas. Design inside the die — production gets a clean 300dpi master.",
     accent: "#7C3AED",
     sortOrder: 4,
-    galleryImages: [
-      "https://images.unsplash.com/photo-1450101499163-c8848c66ca85?w=800&q=80",
-    ],
+    galleryImages: ["/gallery/stamps-1.svg"],
   },
   {
     id: "trophies",
@@ -60,9 +49,7 @@ export const DIVISIONS: ProductDivision[] = [
       "Trophy plates and acrylic awards. Place names, years and logos inside defined engraving zones.",
     accent: "#B45309",
     sortOrder: 5,
-    galleryImages: [
-      "https://images.unsplash.com/photo-1567427017947-545c5f8d16ad?w=800&q=80",
-    ],
+    galleryImages: ["/gallery/trophies-1.svg"],
   },
   {
     id: "laser",
@@ -72,9 +59,7 @@ export const DIVISIONS: ProductDivision[] = [
       "Acrylic, wood and card laser jobs. Upload finished SVG/PDF or build simple layouts in the constrained designer.",
     accent: "#0E7490",
     sortOrder: 6,
-    galleryImages: [
-      "https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?w=800&q=80",
-    ],
+    galleryImages: ["/gallery/laser-1.svg", "/gallery/laser-2.svg"],
   },
 ];
 

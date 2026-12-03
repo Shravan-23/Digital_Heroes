@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { getOrderById, placeOrder } from "@/lib/orders";
+import { createDesign, getOrderById, placeOrder, updateDesign } from "@/lib/orders";
 import type { DesignTemplate, ProductConfig } from "@/lib/types";
 
 /**
- * Creates a Stripe Checkout Session.
- * Body can include existing orderId OR full place-order payload.
+ * Stripe Checkout in TEST mode (sk_test_…).
+ * Redirects to Stripe's hosted page — use card 4242 4242 4242 4242.
+ * No real money is charged with test keys.
  */
 export async function POST(req: Request) {
   const session = await getSession();
@@ -14,12 +15,14 @@ export async function POST(req: Request) {
   }
 
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!key || key.includes("xxx")) {
-    return NextResponse.json({
-      mode: "demo",
-      message:
-        "Stripe not configured. Designer demo checkout marks the order paid.",
-    });
+  if (!key || key.includes("xxx") || !key.startsWith("sk_test_")) {
+    return NextResponse.json(
+      {
+        error:
+          "Stripe test key missing. Add STRIPE_SECRET_KEY=sk_test_... to .env.local",
+      },
+      { status: 400 }
+    );
   }
 
   try {
@@ -30,9 +33,28 @@ export async function POST(req: Request) {
     let order = body.orderId ? await getOrderById(body.orderId) : null;
 
     if (!order) {
+      let designId = body.designId as string | undefined;
+      if (!designId && body.canvasJson) {
+        const design = await createDesign(session, {
+          productId: body.productId,
+          name: body.designName || "Checkout design",
+          config: body.config as ProductConfig,
+          canvasJson: body.canvasJson as DesignTemplate,
+          previewUrl: body.previewUrl,
+        });
+        designId = design.id;
+      } else if (designId && body.canvasJson) {
+        await updateDesign(session, designId, {
+          canvasJson: body.canvasJson,
+          config: body.config,
+          previewUrl: body.previewUrl,
+          name: body.designName,
+        });
+      }
+
       order = await placeOrder(session, {
         productId: body.productId,
-        designId: body.designId,
+        designId,
         config: body.config as ProductConfig,
         canvasJson: body.canvasJson as DesignTemplate | undefined,
         variableDataCsv: body.variableDataCsv,
@@ -48,7 +70,7 @@ export async function POST(req: Request) {
     const checkout = await stripe.checkout.sessions.create({
       mode: "payment",
       success_url: `${appUrl}/dashboard/orders/${order.id}?placed=1&paid=1`,
-      cancel_url: `${appUrl}/dashboard/orders/${order.id}?cancelled=1`,
+      cancel_url: `${appUrl}/products/${order.product?.slug || ""}?cancelled=1`,
       customer_email: session.email,
       line_items: [
         {
@@ -58,11 +80,12 @@ export async function POST(req: Request) {
             unit_amount: Math.round(order.total * 100),
             product_data: {
               name: `${order.product?.name || "Print job"} (${order.orderNumber})`,
+              description: "Stripe TEST mode — no real charge",
             },
           },
         },
       ],
-      metadata: { orderId: order.id },
+      metadata: { orderId: order.id, mode: "test" },
     });
 
     const { createAdminClient } = await import("@/lib/supabase/admin");
@@ -72,7 +95,11 @@ export async function POST(req: Request) {
       .update({ stripe_session_id: checkout.id })
       .eq("id", order.id);
 
-    return NextResponse.json({ url: checkout.url, orderId: order.id });
+    return NextResponse.json({
+      url: checkout.url,
+      orderId: order.id,
+      mode: "test",
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Stripe error" },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import type { Order, Proof } from "@/lib/types";
 import { Button, Textarea } from "./ui";
 
@@ -13,32 +13,40 @@ export function OrderActions({
   latestProof?: Proof;
 }) {
   const router = useRouter();
+  const [, startTransition] = useTransition();
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"approve" | "changes" | "reorder" | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<"approved" | "changes" | null>(null);
 
   async function approve() {
     if (!latestProof) return;
-    setBusy(true);
+    setBusy("approve");
     setError(null);
     try {
       const res = await fetch(`/api/orders/${order.id}/proof`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "approve", version: latestProof.version }),
+        body: JSON.stringify({
+          action: "approve",
+          version: latestProof.version,
+        }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      router.refresh();
+      if (!res.ok) throw new Error(data.error || "Approve failed");
+      setOutcome("approved");
+      startTransition(() => router.refresh());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   async function requestChanges() {
-    setBusy(true);
+    setBusy("changes");
     setError(null);
     try {
       const res = await fetch(`/api/orders/${order.id}/proof`, {
@@ -50,18 +58,19 @@ export function OrderActions({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (!res.ok) throw new Error(data.error || "Request failed");
       setMessage("");
-      router.refresh();
+      setOutcome("changes");
+      startTransition(() => router.refresh());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   async function reorder() {
-    setBusy(true);
+    setBusy("reorder");
     setError(null);
     try {
       const res = await fetch(`/api/orders/${order.id}/reorder`, {
@@ -70,17 +79,16 @@ export function OrderActions({
         body: JSON.stringify({}),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      router.push(`/dashboard/orders/${data.order.id}?placed=1`);
-      router.refresh();
+      if (!res.ok) throw new Error(data.error || "Reorder failed");
+      window.location.assign(`/dashboard/orders/${data.order.id}?placed=1`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reorder failed");
-    } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   const canAct =
+    !outcome &&
     latestProof &&
     (latestProof.status === "pending" ||
       latestProof.status === "changes_requested") &&
@@ -88,6 +96,17 @@ export function OrderActions({
 
   return (
     <div className="space-y-4">
+      {outcome === "approved" ? (
+        <div className="border border-ok/30 bg-emerald-50 px-4 py-3 text-sm text-ok">
+          Proof approved. Production files are unlocking in the background.
+        </div>
+      ) : null}
+      {outcome === "changes" ? (
+        <div className="border border-line bg-paper-2 px-4 py-3 text-sm text-ink">
+          Change request logged — a new proof version is ready.
+        </div>
+      ) : null}
+
       {canAct ? (
         <div className="panel space-y-3 p-4">
           <p className="font-display text-lg font-semibold">
@@ -103,16 +122,20 @@ export function OrderActions({
             placeholder="What needs changing?"
           />
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={busy} onClick={approve}>
-              Approve proof
+            <Button
+              type="button"
+              disabled={busy !== null}
+              onClick={approve}
+            >
+              {busy === "approve" ? "Approving…" : "Approve proof"}
             </Button>
             <Button
               type="button"
               variant="soft"
-              disabled={busy}
+              disabled={busy !== null}
               onClick={requestChanges}
             >
-              Request changes
+              {busy === "changes" ? "Sending…" : "Request changes"}
             </Button>
           </div>
         </div>
@@ -125,8 +148,13 @@ export function OrderActions({
           </Button>
         </a>
         {order.designId ? (
-          <Button type="button" variant="ghost" disabled={busy} onClick={reorder}>
-            One-click reorder
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy !== null}
+            onClick={reorder}
+          >
+            {busy === "reorder" ? "Reordering…" : "One-click reorder"}
           </Button>
         ) : null}
       </div>

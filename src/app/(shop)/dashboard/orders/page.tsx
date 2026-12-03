@@ -11,39 +11,41 @@ export default async function OrdersPage() {
 
   return (
     <div>
-      <h1 className="font-display text-3xl font-semibold">Order history</h1>
-      <p className="mt-1 text-sm text-ink-soft">
-        Status, files and one-click reorder from past jobs.
+      <p className="page-kicker">Jobs</p>
+      <h1 className="page-title">Order history</h1>
+      <p className="page-lede">
+        Status, receipts and one-click reorder from past work.
       </p>
 
-      <div className="mt-6 overflow-hidden border border-line">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-paper-2 text-xs uppercase tracking-[0.1em] text-ink-soft">
+      <div className="mt-7 overflow-x-auto">
+        <table className="data-table">
+          <thead>
             <tr>
-              <th className="px-4 py-3 font-semibold">Order</th>
-              <th className="px-4 py-3 font-semibold">Product</th>
-              <th className="px-4 py-3 font-semibold">Total</th>
-              <th className="px-4 py-3 font-semibold">Status</th>
-              <th className="px-4 py-3 font-semibold">Date</th>
+              <th>Order</th>
+              <th>Product</th>
+              <th>Total</th>
+              <th>Status</th>
+              <th>Date</th>
             </tr>
           </thead>
           <tbody>
             {orders.map((o) => (
-              <tr key={o.id} className="border-t border-line bg-surface/70">
-                <td className="px-4 py-3">
+              <tr key={o.id}>
+                <td>
                   <Link
                     href={`/dashboard/orders/${o.id}`}
-                    className="font-semibold hover:text-accent"
+                    className="font-semibold text-ink hover:text-accent"
+                    prefetch
                   >
                     {o.orderNumber}
                   </Link>
                 </td>
-                <td className="px-4 py-3 text-ink-soft">{o.product?.name}</td>
-                <td className="px-4 py-3">{formatMoney(o.total)}</td>
-                <td className="px-4 py-3">
+                <td className="text-ink-soft">{o.product?.name}</td>
+                <td className="font-medium">{formatMoney(o.total)}</td>
+                <td>
                   <Badge tone={StatusTone(o.status)}>{o.status}</Badge>
                 </td>
-                <td className="px-4 py-3 text-ink-soft">
+                <td className="text-ink-soft">
                   {format(new Date(o.createdAt), "dd MMM yyyy")}
                 </td>
               </tr>
@@ -51,8 +53,8 @@ export default async function OrdersPage() {
           </tbody>
         </table>
         {orders.length === 0 ? (
-          <p className="px-4 py-10 text-center text-sm text-ink-soft">
-            No orders yet.
+          <p className="border border-t-0 border-line bg-white px-4 py-10 text-center text-sm text-ink-soft">
+            No orders yet — configure a product to place your first job.
           </p>
         ) : null}
       </div>

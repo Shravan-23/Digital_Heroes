@@ -1,6 +1,10 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { approveProof, requestProofChanges } from "@/lib/orders";
+import {
+  approveProof,
+  finalizeApprovedProof,
+  requestProofChanges,
+} from "@/lib/orders";
 
 export async function POST(
   req: Request,
@@ -15,18 +19,27 @@ export async function POST(
     const body = await req.json();
 
     if (body.action === "approve") {
-      const order = await approveProof(session, id, Number(body.version));
-      return NextResponse.json({ order });
+      const result = await approveProof(session, id, Number(body.version));
+      // PDF/PNG + email after the HTTP response so the button feels instant
+      after(() =>
+        finalizeApprovedProof(
+          result.orderId,
+          result.version,
+          session,
+          result.orderNumber
+        )
+      );
+      return NextResponse.json(result);
     }
 
     if (body.action === "changes") {
-      const order = await requestProofChanges(
+      const result = await requestProofChanges(
         session,
         id,
         body.message || "Changes requested",
         body.canvasJson
       );
-      return NextResponse.json({ order });
+      return NextResponse.json(result);
     }
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });

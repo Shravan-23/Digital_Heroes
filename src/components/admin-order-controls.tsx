@@ -1,20 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import type { Order, OrderStatus } from "@/lib/types";
 import { PIPELINE } from "@/lib/types";
 import { Button, Select } from "./ui";
 
 export function AdminOrderControls({ order }: { order: Order }) {
   const router = useRouter();
+  const [, startTransition] = useTransition();
   const [status, setStatus] = useState<OrderStatus>(order.status);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
 
   async function save() {
     setBusy(true);
     setError(null);
+    setSaved(false);
     try {
       const res = await fetch(`/api/orders/${order.id}`, {
         method: "PATCH",
@@ -22,8 +25,9 @@ export function AdminOrderControls({ order }: { order: Order }) {
         body: JSON.stringify({ status, note: `Moved to ${status}` }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      router.refresh();
+      if (!res.ok) throw new Error(data.error || "Update failed");
+      setSaved(true);
+      startTransition(() => router.refresh());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed");
     } finally {
@@ -49,9 +53,10 @@ export function AdminOrderControls({ order }: { order: Order }) {
       <Button type="button" disabled={busy} onClick={save}>
         {busy ? "Updating…" : "Update status"}
       </Button>
-      {error ? (
-        <p className="text-sm text-red-700">{error}</p>
+      {saved ? (
+        <p className="text-sm text-ok">Status updated.</p>
       ) : null}
+      {error ? <p className="text-sm text-red-700">{error}</p> : null}
 
       <div className="border-t border-line pt-3">
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-ink-soft">
@@ -71,7 +76,7 @@ export function AdminOrderControls({ order }: { order: Order }) {
             ))}
             {(order.printFiles || []).length === 0 ? (
               <p className="text-sm text-ink-soft">
-                Approved — files generating / none on disk yet. Re-approve if needed.
+                Approved — files may still be generating. Refresh in a moment.
               </p>
             ) : null}
           </ul>

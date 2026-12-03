@@ -193,7 +193,13 @@ export function PrintDesigner({
   }
 
   async function onUpload(file: File) {
-    const ok = ["application/pdf", "image/png", "image/svg+xml", "application/postscript", "image/vnd.adobe.illustrator"];
+    const ok = [
+      "application/pdf",
+      "image/png",
+      "image/svg+xml",
+      "application/postscript",
+      "image/vnd.adobe.illustrator",
+    ];
     const ext = file.name.split(".").pop()?.toLowerCase();
     if (
       !ok.includes(file.type) &&
@@ -202,10 +208,17 @@ export function PrintDesigner({
       setError("Upload PDF, SVG, AI or PNG only");
       return;
     }
+    if (file.size > 4_500_000) {
+      setError("Upload must be under 4.5MB for this demo pipeline");
+      return;
+    }
+
     setUploadName(file.name);
     setMode("upload");
+    setError(null);
+    const url = await readAsDataURL(file);
+
     if (file.type.startsWith("image/") || ext === "svg" || ext === "png") {
-      const url = await readAsDataURL(file);
       const el: DesignElement = clampToPrintArea(
         {
           id: uid("img"),
@@ -221,16 +234,82 @@ export function PrintDesigner({
         canvas.artboardWidth,
         canvas.artboardHeight
       );
-      setCanvas((c) => ({ ...c, elements: [...c.elements.filter((e) => e.type !== "image"), el] }));
+      setCanvas((c) => ({
+        ...c,
+        uploadedArtwork: undefined,
+        elements: [...c.elements.filter((e) => e.type !== "image"), el],
+      }));
       setSelectedId(el.id);
+      return;
     }
+
+    // PDF / AI — store original bytes for production + place a locked marker in the print area
+    const marker: DesignElement = clampToPrintArea(
+      {
+        id: uid("upload"),
+        type: "text",
+        x: canvas.artboardWidth * printArea.x + 24,
+        y: canvas.artboardHeight * printArea.y + 24,
+        width: canvas.artboardWidth * printArea.w - 48,
+        height: 72,
+        rotation: 0,
+        text: `UPLOADED · ${file.name}`,
+        fontFamily: "Space Grotesk",
+        fontSize: 22,
+        fontWeight: 700,
+        color: "#0E7490",
+        align: "center",
+        locked: true,
+      },
+      printArea,
+      canvas.artboardWidth,
+      canvas.artboardHeight
+    );
+    setCanvas((c) => ({
+      ...c,
+      uploadedArtwork: {
+        fileName: file.name,
+        mimeType: file.type || (ext === "ai" ? "application/postscript" : "application/pdf"),
+        dataUrl: url,
+      },
+      elements: [
+        ...c.elements.filter((e) => !e.id.startsWith("upload")),
+        marker,
+      ],
+    }));
+    setSelectedId(marker.id);
+  }
+
+  function capturePreview() {
+    const source = canvasRef.current;
+    if (!source || source.width < 2 || source.height < 2) return undefined;
+
+    // Scale down + JPEG so previews stay under DB size limits
+    const maxEdge = 480;
+    const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
+    const w = Math.max(1, Math.round(source.width * scale));
+    const h = Math.max(1, Math.round(source.height * scale));
+    const tmp = document.createElement("canvas");
+    tmp.width = w;
+    tmp.height = h;
+    const ctx = tmp.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0, w, h);
+
+    let url = tmp.toDataURL("image/jpeg", 0.72);
+    if (url.length > 180_000) url = tmp.toDataURL("image/jpeg", 0.5);
+    if (url.length > 180_000) url = tmp.toDataURL("image/jpeg", 0.35);
+    return url;
   }
 
   async function saveAndCheckout() {
     setBusy(true);
     setError(null);
     try {
-      const previewUrl = canvasRef.current?.toDataURL("image/png") ?? undefined;
+      draw();
+      const previewUrl = capturePreview();
       const payload = {
         productId: product.id,
         designId,
@@ -241,30 +320,22 @@ export function PrintDesigner({
         variableDataCsv: product.supportsVariableData ? csvText : undefined,
       };
 
-      // Prefer Stripe Checkout when keys are configured
+      // Stripe Checkout TEST mode — redirects to Stripe, no real money
       const stripeRes = await fetch("/api/stripe/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const stripeData = await stripeRes.json();
-      if (stripeRes.ok && stripeData.url) {
-        window.location.href = stripeData.url;
-        return;
+      if (!stripeRes.ok || !stripeData.url) {
+        throw new Error(
+          stripeData.error ||
+            "Stripe test checkout failed. Check STRIPE_SECRET_KEY=sk_test_..."
+        );
       }
-
-      // Demo / fallback checkout (still creates a paid order for the full proof flow)
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, demoPay: true }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Checkout failed");
-      router.push(`/dashboard/orders/${data.order.id}?placed=1`);
+      window.location.href = stripeData.url;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
-    } finally {
       setBusy(false);
     }
   }
@@ -273,7 +344,8 @@ export function PrintDesigner({
     setBusy(true);
     setError(null);
     try {
-      const previewUrl = canvasRef.current?.toDataURL("image/png") ?? undefined;
+      draw();
+      const previewUrl = capturePreview();
       const res = await fetch("/api/designs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -445,61 +517,114 @@ export function PrintDesigner({
           </div>
         </div>
 
-        {selected?.type === "text" ? (
+        {selected ? (
           <div className="panel space-y-3 p-4">
-            <p className="label">Text inspector</p>
+            <p className="label">
+              {selected.type === "text" ? "Text inspector" : "Element inspector"}
+            </p>
+            {selected.type === "text" ? (
+              <>
+                <Input
+                  label="Content"
+                  value={selected.text || ""}
+                  onChange={(e) =>
+                    updateElement(selected.id, { text: e.target.value })
+                  }
+                />
+                <Select
+                  label="Font"
+                  value={selected.fontFamily || FONTS[0]}
+                  onChange={(e) =>
+                    updateElement(selected.id, { fontFamily: e.target.value })
+                  }
+                >
+                  {FONTS.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  label="Font size"
+                  type="number"
+                  min={8}
+                  max={220}
+                  value={selected.fontSize || 16}
+                  onChange={(e) =>
+                    updateElement(selected.id, {
+                      fontSize: Number(e.target.value),
+                    })
+                  }
+                />
+                <Input
+                  label="Colour"
+                  type="color"
+                  value={selected.color || "#111111"}
+                  onChange={(e) =>
+                    updateElement(selected.id, { color: e.target.value })
+                  }
+                />
+                <Select
+                  label="Align"
+                  value={selected.align || "left"}
+                  onChange={(e) =>
+                    updateElement(selected.id, {
+                      align: e.target.value as "left" | "center" | "right",
+                    })
+                  }
+                >
+                  <option value="left">Left</option>
+                  <option value="center">Centre</option>
+                  <option value="right">Right</option>
+                </Select>
+              </>
+            ) : null}
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Width"
+                type="number"
+                min={20}
+                value={Math.round(selected.width)}
+                onChange={(e) =>
+                  updateElement(selected.id, {
+                    width: Number(e.target.value),
+                  })
+                }
+              />
+              <Input
+                label="Height"
+                type="number"
+                min={20}
+                value={Math.round(selected.height)}
+                onChange={(e) =>
+                  updateElement(selected.id, {
+                    height: Number(e.target.value),
+                  })
+                }
+              />
+            </div>
             <Input
-              label="Content"
-              value={selected.text || ""}
-              onChange={(e) => updateElement(selected.id, { text: e.target.value })}
-            />
-            <Select
-              label="Font"
-              value={selected.fontFamily || FONTS[0]}
-              onChange={(e) =>
-                updateElement(selected.id, { fontFamily: e.target.value })
-              }
-            >
-              {FONTS.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </Select>
-            <Input
-              label="Size"
+              label="Rotation (degrees)"
               type="number"
-              min={8}
-              max={220}
-              value={selected.fontSize || 16}
-              onChange={(e) =>
-                updateElement(selected.id, { fontSize: Number(e.target.value) })
-              }
-            />
-            <Input
-              label="Colour"
-              type="color"
-              value={selected.color || "#111111"}
-              onChange={(e) => updateElement(selected.id, { color: e.target.value })}
-            />
-            <Select
-              label="Align"
-              value={selected.align || "left"}
+              min={-180}
+              max={180}
+              step={1}
+              value={selected.rotation || 0}
               onChange={(e) =>
                 updateElement(selected.id, {
-                  align: e.target.value as "left" | "center" | "right",
+                  rotation: Number(e.target.value),
                 })
               }
-            >
-              <option value="left">Left</option>
-              <option value="center">Centre</option>
-              <option value="right">Right</option>
-            </Select>
+            />
+            <p className="text-xs text-ink-soft">
+              Drag to reposition. Width, height and rotation stay inside the print
+              area.
+            </p>
           </div>
         ) : (
           <div className="panel p-4 text-sm text-ink-soft">
-            Select a text element on the proof to edit fonts, size and colour.
-            Drag to reposition — movement is constrained to the print area.
+            Select an element to edit fonts, size, colour, resize and rotate.
+            Movement is constrained to the print area.
           </div>
         )}
 
@@ -535,7 +660,7 @@ export function PrintDesigner({
               onClick={saveAndCheckout}
               type="button"
             >
-              {busy ? "Processing…" : "Pay & place order"}
+              {busy ? "Redirecting to Stripe…" : "Pay with Stripe (test)"}
             </Button>
             <Button
               className="w-full"
@@ -547,8 +672,9 @@ export function PrintDesigner({
               Save design only
             </Button>
             <p className="text-[11px] leading-relaxed text-ink-soft">
-              Demo checkout captures the order as paid (Stripe-ready hook
-              included). Proof approval unlocks production files.
+              Opens Stripe Checkout in <strong>test mode</strong> — no real
+              money. Use card <code>4242 4242 4242 4242</code>, any future
+              expiry, any CVC.
             </p>
           </div>
         </div>
@@ -563,6 +689,14 @@ function drawElement(
   selected: boolean
 ) {
   ctx.save();
+  const cx = el.x + el.width / 2;
+  const cy = el.y + el.height / 2;
+  if (el.rotation) {
+    ctx.translate(cx, cy);
+    ctx.rotate((el.rotation * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+  }
+
   if (el.type === "text") {
     ctx.fillStyle = el.color || "#111";
     ctx.font = `${el.fontWeight || 400} ${el.fontSize || 16}px ${el.fontFamily || "sans-serif"}`;

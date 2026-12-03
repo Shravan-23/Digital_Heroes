@@ -97,12 +97,21 @@ export interface DesignElement {
   locked?: boolean;
 }
 
+export interface UploadedArtwork {
+  fileName: string;
+  mimeType: string;
+  /** data URL (kept under size cap for DB-friendly orders) */
+  dataUrl: string;
+}
+
 export interface DesignTemplate {
   artboardWidth: number;
   artboardHeight: number;
   background: string;
   elements: DesignElement[];
   placeholders?: PlaceholderRule[];
+  /** Finished artwork uploaded instead of (or alongside) in-browser design */
+  uploadedArtwork?: UploadedArtwork;
 }
 
 export interface PlaceholderRule {
@@ -202,6 +211,7 @@ export interface Proof {
   canvasJson: DesignTemplate;
   changeRequest?: string;
   approvedBy?: string;
+  approvedByName?: string;
   approvedAt?: string;
   createdAt: string;
 }

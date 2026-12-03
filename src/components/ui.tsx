@@ -7,7 +7,7 @@ export function Button({
   size = "md",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "ghost" | "soft";
+  variant?: "primary" | "ghost" | "soft" | "onDark";
   size?: "sm" | "md" | "lg";
 }) {
   return (
@@ -17,6 +17,7 @@ export function Button({
         variant === "primary" && "btn-primary",
         variant === "ghost" && "btn-ghost",
         variant === "soft" && "btn-soft",
+        variant === "onDark" && "btn-on-dark",
         size === "sm" && "px-3 py-2 text-sm",
         size === "md" && "px-5 py-3 text-sm",
         size === "lg" && "px-6 py-3.5 text-base",
@@ -107,14 +108,26 @@ export function SectionHeading({
   return (
     <div className="max-w-2xl">
       {eyebrow ? (
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-accent">
+        <p className="mb-2 font-display text-xs font-semibold uppercase tracking-[0.16em] text-accent">
           {eyebrow}
         </p>
       ) : null}
-      <h2 className="font-display text-3xl font-semibold tracking-tight text-ink md:text-4xl">
+      <h2 className="font-display text-3xl font-semibold tracking-wide text-ink md:text-4xl">
         {title}
       </h2>
-      {copy ? <p className="mt-3 text-base leading-relaxed text-ink-soft">{copy}</p> : null}
+      <div className="press-rule mt-4 max-w-[4.5rem]" />
+      {copy ? (
+        <p
+          className="mt-4 text-base leading-relaxed text-ink-soft"
+          style={{
+            fontFamily: "var(--font-body)",
+            textTransform: "none",
+            letterSpacing: "normal",
+          }}
+        >
+          {copy}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import {
   mapProfile,
   mapProof,
 } from "./mappers";
+import { sanitizeStoredPreview } from "./preview";
 import { calculatePrice, formatMoney, toAccountingPayload } from "./pricing";
 import { generatePrintFiles, parseCsv } from "./print-engine";
 import type { SessionUser } from "./store/types";
@@ -51,10 +52,7 @@ export async function createDesign(
   const product = getProductById(input.productId);
   if (!product) throw new Error("Product not found");
 
-  const preview =
-    input.previewUrl && input.previewUrl.length > 200_000
-      ? undefined
-      : input.previewUrl;
+  const preview = sanitizeStoredPreview(input.previewUrl);
 
   const admin = createAdminClient();
   const { data, error } = await admin
@@ -93,10 +91,7 @@ export async function updateDesign(
     throw new Error("Forbidden");
   }
 
-  const preview =
-    patch.previewUrl && patch.previewUrl.length > 200_000
-      ? undefined
-      : patch.previewUrl;
+  const preview = sanitizeStoredPreview(patch.previewUrl);
 
   const { data, error } = await admin
     .from("designs")
@@ -281,40 +276,70 @@ export async function listOrdersForUser(userId: string) {
     .select("*")
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
-  return Promise.all((data || []).map((row) => hydrateOrder(row)));
+  // Light hydrate for lists — avoids N+1 proof/file fetches that slow the dashboard
+  return (data || []).map((row) =>
+    mapOrder(row, { product: getProductById(String(row.product_id)) })
+  );
 }
 
 export async function listAllOrders(filters?: {
   status?: OrderStatus;
   q?: string;
   productId?: string;
+  divisionId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  archivedOnly?: boolean;
 }) {
   const admin = createAdminClient();
   let query = admin.from("orders").select("*").order("created_at", { ascending: false });
   if (filters?.status) query = query.eq("status", filters.status);
   if (filters?.productId) query = query.eq("product_id", filters.productId);
+  if (filters?.dateFrom) query = query.gte("created_at", filters.dateFrom);
+  if (filters?.dateTo) {
+    // inclusive end-of-day
+    const end = filters.dateTo.includes("T")
+      ? filters.dateTo
+      : `${filters.dateTo}T23:59:59.999Z`;
+    query = query.lte("created_at", end);
+  }
+  if (filters?.archivedOnly) query = query.eq("status", "completed");
+
   const { data } = await query;
   let rows = data || [];
+  const { data: profiles } = await admin.from("profiles").select("*");
+  const profileById = new Map(
+    (profiles || []).map((p) => [p.id, mapProfile(p)])
+  );
 
   if (filters?.q) {
     const q = filters.q.toLowerCase();
-    const { data: profiles } = await admin.from("profiles").select("*");
-    const byId = new Map((profiles || []).map((p) => [p.id, p]));
     rows = rows.filter((o) => {
-      const user = byId.get(o.user_id);
+      const user = profileById.get(o.user_id);
       return (
         String(o.order_number).toLowerCase().includes(q) ||
         String(user?.email || "")
           .toLowerCase()
           .includes(q) ||
-        String(user?.full_name || "")
+        String(user?.fullName || "")
           .toLowerCase()
           .includes(q)
       );
     });
   }
 
-  return Promise.all(rows.map((row) => hydrateOrder(row)));
+  let mapped = rows.map((row) =>
+    mapOrder(row, {
+      product: getProductById(String(row.product_id)),
+      user: profileById.get(String(row.user_id)),
+    })
+  );
+
+  if (filters?.divisionId) {
+    mapped = mapped.filter((o) => o.product?.divisionId === filters.divisionId);
+  }
+
+  return mapped;
 }
 
 async function hydrateOrder(row: Record<string, unknown>): Promise<Order> {
@@ -334,10 +359,39 @@ async function hydrateOrder(row: Record<string, unknown>): Promise<Order> {
       admin.from("profiles").select("*").eq("id", row.user_id).maybeSingle(),
     ]);
 
+  const proofRows = proofs || [];
+  const approverIds = Array.from(
+    new Set(
+      proofRows
+        .map((p) => p.approved_by)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const approverNames = new Map<string, string>();
+  if (approverIds.length) {
+    const { data: approvers } = await admin
+      .from("profiles")
+      .select("id, full_name, email")
+      .in("id", approverIds);
+    for (const a of approvers || []) {
+      approverNames.set(
+        String(a.id),
+        String(a.full_name || a.email || "User")
+      );
+    }
+  }
+
   return mapOrder(row, {
     product: product,
     design: design ? mapDesign(design, product) : undefined,
-    proofs: (proofs || []).map(mapProof),
+    proofs: proofRows.map((p) =>
+      mapProof({
+        ...p,
+        approved_by_name: p.approved_by
+          ? approverNames.get(String(p.approved_by))
+          : undefined,
+      })
+    ),
     printFiles: (printFiles || []).map(mapPrintFile),
     user: user ? mapProfile(user) : undefined,
   });
@@ -382,12 +436,13 @@ export async function advanceOrder(
   });
 
   if (toStatus === "completed") {
-    const { data: profile } = await admin
-      .from("profiles")
-      .select("*")
-      .eq("id", order.user_id)
-      .single();
-    if (profile) {
+    void (async () => {
+      const { data: profile } = await admin
+        .from("profiles")
+        .select("email, full_name")
+        .eq("id", order.user_id)
+        .maybeSingle();
+      if (!profile?.email) return;
       const mail = orderCompletedEmail(
         profile.full_name || "there",
         order.order_number
@@ -397,10 +452,14 @@ export async function advanceOrder(
         ...mail,
         meta: { orderId },
       });
-    }
+    })();
   }
 
-  return getOrderById(orderId);
+  return {
+    ok: true as const,
+    orderId,
+    status: toStatus,
+  };
 }
 
 export async function requestProofChanges(
@@ -410,60 +469,73 @@ export async function requestProofChanges(
   canvasJson?: DesignTemplate
 ) {
   const admin = createAdminClient();
-  const order = await getOrderById(orderId);
-  if (!order) throw new Error("Order not found");
-  if (order.userId !== user.id && user.role !== "admin") {
+  const { data: orderRow } = await admin
+    .from("orders")
+    .select("id, user_id, files_unlocked, order_number, design_id")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (!orderRow) throw new Error("Order not found");
+  if (orderRow.user_id !== user.id && user.role !== "admin") {
     throw new Error("Forbidden");
   }
-  if (order.filesUnlocked) {
+  if (orderRow.files_unlocked) {
     throw new Error("Order already approved for production");
   }
 
-  const proofs = order.proofs || [];
-  const latest = [...proofs].sort((a, b) => b.version - a.version)[0];
+  const { data: proofRows } = await admin
+    .from("proofs")
+    .select("id, version, canvas_json")
+    .eq("order_id", orderId)
+    .order("version", { ascending: false })
+    .limit(1);
+  const latest = proofRows?.[0];
   if (!latest) throw new Error("No proof to revise");
 
-  await admin
-    .from("proofs")
-    .update({ status: "changes_requested", change_request: message })
-    .eq("id", latest.id);
-
-  const nextVersion = latest.version + 1;
+  const nextVersion = Number(latest.version) + 1;
   const designCanvas =
-    canvasJson ||
-    order.design?.canvasJson ||
-    latest.canvasJson;
+    canvasJson || (latest.canvas_json as DesignTemplate) || {};
+  const now = new Date().toISOString();
 
-  await admin.from("proofs").insert({
-    order_id: orderId,
-    version: nextVersion,
-    status: "pending",
-    canvas_json: designCanvas,
-  });
+  await Promise.all([
+    admin
+      .from("proofs")
+      .update({ status: "changes_requested", change_request: message })
+      .eq("id", latest.id),
+    admin.from("proofs").insert({
+      order_id: orderId,
+      version: nextVersion,
+      status: "pending",
+      canvas_json: designCanvas,
+    }),
+    admin
+      .from("orders")
+      .update({ status: "proof", updated_at: now })
+      .eq("id", orderId),
+    canvasJson && orderRow.design_id
+      ? admin
+          .from("designs")
+          .update({ canvas_json: canvasJson, updated_at: now })
+          .eq("id", orderRow.design_id)
+      : Promise.resolve(),
+  ]);
 
-  if (canvasJson && order.designId) {
-    await admin
-      .from("designs")
-      .update({
-        canvas_json: canvasJson,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", order.designId);
-  }
-
-  await admin
-    .from("orders")
-    .update({ status: "proof", updated_at: new Date().toISOString() })
-    .eq("id", orderId);
-
-  const mail = proofChangesEmail(user.fullName, order.orderNumber, message);
-  await sendAppEmail({
+  const mail = proofChangesEmail(
+    user.fullName,
+    String(orderRow.order_number),
+    message
+  );
+  void sendAppEmail({
     to: user.email,
     ...mail,
     meta: { orderId, version: nextVersion },
   });
 
-  return getOrderById(orderId);
+  return {
+    ok: true as const,
+    orderId,
+    nextVersion,
+    orderNumber: String(orderRow.order_number),
+  };
 }
 
 export async function approveProof(
@@ -471,65 +543,89 @@ export async function approveProof(
   orderId: string,
   version: number
 ) {
-  const order = await getOrderById(orderId);
-  if (!order) throw new Error("Order not found");
-  if (order.userId !== user.id && user.role !== "admin") {
+  const admin = createAdminClient();
+  const { data: orderRow } = await admin
+    .from("orders")
+    .select("id, user_id, design_id, order_number, files_unlocked")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (!orderRow) throw new Error("Order not found");
+  if (orderRow.user_id !== user.id && user.role !== "admin") {
     throw new Error("Forbidden");
   }
 
-  const admin = createAdminClient();
   const now = new Date().toISOString();
   const { data: proof } = await admin
     .from("proofs")
-    .select("*")
+    .select("id, version, status")
     .eq("order_id", orderId)
     .eq("version", version)
     .maybeSingle();
   if (!proof) throw new Error("Proof version not found");
 
-  await admin
-    .from("proofs")
-    .update({
-      status: "approved",
-      approved_by: user.id,
-      approved_at: now,
-    })
-    .eq("id", proof.id);
+  await Promise.all([
+    admin
+      .from("proofs")
+      .update({
+        status: "approved",
+        approved_by: user.id,
+        approved_at: now,
+      })
+      .eq("id", proof.id),
+    admin
+      .from("orders")
+      .update({
+        files_unlocked: true,
+        status: "production",
+        updated_at: now,
+      })
+      .eq("id", orderId),
+    orderRow.design_id
+      ? admin
+          .from("designs")
+          .update({ is_approved: true, updated_at: now })
+          .eq("id", orderRow.design_id)
+      : Promise.resolve(),
+    admin.from("order_events").insert({
+      order_id: orderId,
+      from_status: "proof",
+      to_status: "production",
+      note: `Proof v${version} approved — print files unlocked`,
+      actor_id: user.id,
+    }),
+  ]);
 
-  await admin
-    .from("orders")
-    .update({
-      files_unlocked: true,
-      status: "production",
-      updated_at: now,
-    })
-    .eq("id", orderId);
+  return {
+    ok: true as const,
+    orderId,
+    version,
+    orderNumber: String(orderRow.order_number),
+    designId: orderRow.design_id ? String(orderRow.design_id) : undefined,
+  };
+}
 
-  if (order.designId) {
-    await admin
-      .from("designs")
-      .update({ is_approved: true, updated_at: now })
-      .eq("id", order.designId);
+/** Background work after approve — print files + email. */
+export async function finalizeApprovedProof(
+  orderId: string,
+  version: number,
+  user: SessionUser,
+  orderNumber: string
+) {
+  try {
+    await materialisePrintFiles(orderId);
+  } catch (err) {
+    console.error("materialisePrintFiles failed", err);
   }
-
-  await admin.from("order_events").insert({
-    order_id: orderId,
-    from_status: "proof",
-    to_status: "production",
-    note: `Proof v${version} approved — print files unlocked`,
-    actor_id: user.id,
-  });
-
-  await materialisePrintFiles(orderId);
-
-  const mail = proofApprovedEmail(user.fullName, order.orderNumber);
-  await sendAppEmail({
-    to: user.email,
-    ...mail,
-    meta: { orderId, version },
-  });
-
-  return getOrderById(orderId);
+  try {
+    const mail = proofApprovedEmail(user.fullName, orderNumber);
+    await sendAppEmail({
+      to: user.email,
+      ...mail,
+      meta: { orderId, version },
+    });
+  } catch (err) {
+    console.error("proof approved email failed", err);
+  }
 }
 
 async function materialisePrintFiles(orderId: string) {
@@ -551,6 +647,7 @@ async function materialisePrintFiles(orderId: string) {
     product: order.product,
     canvas,
     variableRows: rows,
+    sizeId: order.config?.sizeId,
   });
 
   await ensurePrintBucket();
@@ -662,6 +759,64 @@ export async function listDesigns(userId: string) {
   return (data || []).map((d) =>
     mapDesign(d, getProductById(String(d.product_id)))
   );
+}
+
+/** Fast proof list for customer dashboard (single query batch). */
+export async function listProofsForUser(userId: string) {
+  const admin = createAdminClient();
+  const { data: orders } = await admin
+    .from("orders")
+    .select("id, order_number, product_id")
+    .eq("user_id", userId);
+  const orderRows = orders || [];
+  if (!orderRows.length) return [];
+
+  const byId = new Map(orderRows.map((o) => [o.id, o]));
+  const { data: proofs } = await admin
+    .from("proofs")
+    .select("*")
+    .in(
+      "order_id",
+      orderRows.map((o) => o.id)
+    )
+    .order("created_at", { ascending: false });
+
+  const proofRows = proofs || [];
+  const approverIds = Array.from(
+    new Set(
+      proofRows
+        .map((p) => p.approved_by)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const approverNames = new Map<string, string>();
+  if (approverIds.length) {
+    const { data: approvers } = await admin
+      .from("profiles")
+      .select("id, full_name, email")
+      .in("id", approverIds);
+    for (const a of approvers || []) {
+      approverNames.set(
+        String(a.id),
+        String(a.full_name || a.email || "User")
+      );
+    }
+  }
+
+  return proofRows.map((p) => {
+    const order = byId.get(p.order_id);
+    return {
+      proof: mapProof({
+        ...p,
+        approved_by_name: p.approved_by
+          ? approverNames.get(String(p.approved_by))
+          : undefined,
+      }),
+      orderNumber: String(order?.order_number || ""),
+      orderId: String(p.order_id),
+      productName: getProductById(String(order?.product_id || ""))?.name,
+    };
+  });
 }
 
 export async function getInvoiceForOrder(

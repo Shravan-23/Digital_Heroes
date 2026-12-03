@@ -9,23 +9,36 @@ import type { OrderStatus } from "@/lib/types";
 export default async function AdminOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    status?: string;
+    productId?: string;
+    divisionId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const orders = await listAllOrders({
     q: sp.q,
     status: sp.status as OrderStatus | undefined,
+    productId: sp.productId,
+    divisionId: sp.divisionId,
+    dateFrom: sp.dateFrom,
+    dateTo: sp.dateTo,
   });
 
   return (
     <div>
       <h1 className="font-display text-3xl font-semibold">Job database</h1>
       <p className="mt-1 text-sm text-ink-soft">
-        Search by order number, customer or filter by pipeline status.
+        Search and filter by status, customer, date, division and product type.
       </p>
 
       <div className="mt-6">
-        <Suspense fallback={<div className="text-sm text-ink-soft">Loading filters…</div>}>
+        <Suspense
+          fallback={<div className="text-sm text-ink-soft">Loading filters…</div>}
+        >
           <AdminOrdersFilter />
         </Suspense>
       </div>
@@ -37,6 +50,7 @@ export default async function AdminOrdersPage({
               <th className="px-3 py-3">Order</th>
               <th className="px-3 py-3">Customer</th>
               <th className="px-3 py-3">Product</th>
+              <th className="px-3 py-3">Date</th>
               <th className="px-3 py-3">Total</th>
               <th className="px-3 py-3">Files</th>
               <th className="px-3 py-3">Status</th>
@@ -55,6 +69,9 @@ export default async function AdminOrdersPage({
                 </td>
                 <td className="px-3 py-3 text-ink-soft">{o.user?.fullName}</td>
                 <td className="px-3 py-3 text-ink-soft">{o.product?.name}</td>
+                <td className="px-3 py-3 text-ink-soft">
+                  {new Date(o.createdAt).toLocaleDateString()}
+                </td>
                 <td className="px-3 py-3">{formatMoney(o.total)}</td>
                 <td className="px-3 py-3">
                   {o.filesUnlocked ? (
@@ -71,6 +88,9 @@ export default async function AdminOrdersPage({
           </tbody>
         </table>
       </div>
+      {orders.length === 0 ? (
+        <p className="mt-6 text-sm text-ink-soft">No jobs match these filters.</p>
+      ) : null}
     </div>
   );
 }

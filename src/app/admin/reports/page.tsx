@@ -79,7 +79,15 @@ export default async function AdminReportsPage() {
       </section>
 
       <section>
-        <h2 className="mb-3 font-display text-xl font-semibold">Recent archive</h2>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-semibold">Recent jobs</h2>
+          <Link
+            href="/admin/archive"
+            className="text-sm font-semibold text-ink-soft hover:text-accent"
+          >
+            Open full archive →
+          </Link>
+        </div>
         <div className="space-y-2">
           {analytics.recent.map((o) => (
             <Link
