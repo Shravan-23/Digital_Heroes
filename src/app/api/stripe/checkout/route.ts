@@ -11,7 +11,10 @@ import type { DesignTemplate, ProductConfig } from "@/lib/types";
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Please sign in to pay and place an order" },
+      { status: 401 }
+    );
   }
 
   const key = process.env.STRIPE_SECRET_KEY;

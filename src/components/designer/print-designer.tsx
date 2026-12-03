@@ -326,6 +326,11 @@ export function PrintDesigner({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (stripeRes.status === 401) {
+        const next = `${window.location.pathname}${window.location.search}`;
+        window.location.assign(`/login?next=${encodeURIComponent(next)}`);
+        return;
+      }
       const stripeData = await stripeRes.json();
       if (!stripeRes.ok || !stripeData.url) {
         throw new Error(
@@ -357,6 +362,11 @@ export function PrintDesigner({
           previewUrl,
         }),
       });
+      if (res.status === 401) {
+        const next = `${window.location.pathname}${window.location.search}`;
+        window.location.assign(`/login?next=${encodeURIComponent(next)}`);
+        return;
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Save failed");
       router.push("/dashboard/designs");
