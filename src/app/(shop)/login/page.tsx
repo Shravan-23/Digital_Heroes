@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button, Input } from "@/components/ui";
 import { normalizeEmail, validateEmail, validatePassword } from "@/lib/validation";
 
-export default function LoginPage() {
+function safeNextPath(raw: string | null) {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
+  return raw;
+}
+
+function LoginForm() {
+  const searchParams = useSearchParams();
+  const nextPath = safeNextPath(searchParams.get("next"));
   const [email, setEmail] = useState("customer@digitalheroes.print");
   const [password, setPassword] = useState("CustomerDemo2026!");
   const [error, setError] = useState<string | null>(null);
@@ -37,9 +45,9 @@ export default function LoginPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Login failed");
-      window.location.assign(
-        data.user.role === "admin" ? "/admin" : "/dashboard"
-      );
+      const destination =
+        data.user.role === "admin" ? "/admin" : nextPath || "/dashboard";
+      window.location.assign(destination);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
       setBusy(false);
@@ -139,5 +147,13 @@ export default function LoginPage() {
         </Link>
       </p>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-md px-4 py-16">Loading…</div>}>
+      <LoginForm />
+    </Suspense>
   );
 }

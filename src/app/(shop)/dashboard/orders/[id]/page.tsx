@@ -14,7 +14,12 @@ export default async function OrderDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ placed?: string; paid?: string; cancelled?: string }>;
+  searchParams: Promise<{
+    placed?: string;
+    paid?: string;
+    cancelled?: string;
+    session_id?: string;
+  }>;
 }) {
   const session = await getSession();
   const { id } = await params;
@@ -28,7 +33,11 @@ export default async function OrderDetailPage({
 
   return (
     <div className="space-y-6">
-      <ConfirmStripeReturn orderId={order.id} shouldConfirm={sp.paid === "1"} />
+      <ConfirmStripeReturn
+        orderId={order.id}
+        shouldConfirm={sp.paid === "1"}
+        stripeSessionId={sp.session_id}
+      />
       {sp.placed && sp.paid !== "1" ? (
         <div className="border border-ok/30 bg-emerald-50 px-4 py-3 text-sm text-ok">
           Order placed. Review and approve the proof to release production files.

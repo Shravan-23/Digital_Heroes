@@ -1,18 +1,24 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
+import { updateSession } from "@/lib/supabase/middleware";
 
-/**
- * Intentionally network-free.
- * Session reads happen in Server Components via the JWT cookie (getSession),
- * so every click does not wait on a Supabase Auth round-trip (~800ms+).
- * Dashboard/admin layouts still gate access with getSession().
- */
-export function middleware(_request: NextRequest) {
-  return NextResponse.next();
+export async function middleware(request: NextRequest) {
+  const response = await updateSession(request);
+
+  // So layouts can redirect back after login (e.g. Stripe return → login → order)
+  response.headers.set(
+    "x-pathname",
+    `${request.nextUrl.pathname}${request.nextUrl.search}`
+  );
+
+  return response;
 }
 
 export const config = {
   matcher: [
-    "/dashboard/:path*",
-    "/admin/:path*",
+    /*
+     * Refresh session on app pages (skip static assets).
+     * Especially needed for /dashboard/* after Stripe Checkout return.
+     */
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

@@ -7,9 +7,11 @@ import { useRouter } from "next/navigation";
 export function ConfirmStripeReturn({
   orderId,
   shouldConfirm,
+  stripeSessionId,
 }: {
   orderId: string;
   shouldConfirm: boolean;
+  stripeSessionId?: string | null;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(
@@ -24,6 +26,10 @@ export function ConfirmStripeReturn({
       try {
         const res = await fetch(`/api/orders/${orderId}/confirm-payment`, {
           method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            stripeSessionId: stripeSessionId || undefined,
+          }),
         });
         const data = await res.json();
         if (!cancelled) {
@@ -43,7 +49,7 @@ export function ConfirmStripeReturn({
     return () => {
       cancelled = true;
     };
-  }, [orderId, shouldConfirm, router]);
+  }, [orderId, shouldConfirm, stripeSessionId, router]);
 
   if (!message) return null;
 
